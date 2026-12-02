@@ -10,7 +10,7 @@ minimumReleaseAge: 0
 
 overrides:
   # >=8.5.23 fixes GHSA-fxqj-rqcc-2cmp (moderate) and GHSA-r28c-9q8g-f849 (high).
-  postcss: ">=8.5.23"
+  postcss: ">=8.5.34"
   # Security floors (dormant unless a dependency pulls these in):
   # tmp >=0.2.7 fixes GHSA-7c78-jf6q-g5cm (high); >=0.2.6 fixes GHSA-ph9p-34f9-6g65
   # (high) and GHSA-52f5-9888-hmc6 (low),
@@ -18,4 +18,4 @@ overrides:
   # vite >=8.0.16 fixes GHSA-6qmx-6pjm-2p66 (high) and GHSA-4w4q-4g67-8f4w (medium).
   tmp: ">=0.2.7"
   uuid: ">=11.1.1"
-  vite: "8.0.16"
+  vite: "8.4.1"

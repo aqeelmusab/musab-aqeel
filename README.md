@@ -21,7 +21,7 @@ Personal portfolio and case-study site. Next.js 16 App Router: the home and work
 ### Requirements
 
 - **Node.js 26.x** for local development, deployment, and CI (`package.json#engines`, `.nvmrc`, `.node-version`).
-- **pnpm 12.23.0**, exactly pinned in `packageManager` and enforced with [Corepack](https://nodejs.org/api/corepack.html)
+- **pnpm 12.25.1**, exactly pinned in `packageManager` and enforced with [Corepack](https://nodejs.org/api/corepack.html)
 
 Pinning pnpm stops “works on my machine” lockfile churn from different package managers resolving deps differently. Enable Corepack once per machine; after that `pnpm` in this repo uses that pin.
 
@@ -121,6 +121,7 @@ src/
 └── proxy.ts              Content Security Policy (was middleware.ts before Next 16)
 
 tests/                    Vitest specs mirroring src/; tests/e2e/ holds Playwright specs
+vitest.config.mts         Vitest aliases and test selection; included in TypeScript checks
 public/                   Favicons, fonts (Clash Display / Satoshi / Fragment Mono), project images
 .githooks/pre-push        Lockfile check; enabled by postinstall
 .github/workflows/ci.yml  Frozen installs, full verification, Playwright report retention
