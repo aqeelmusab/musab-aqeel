@@ -59,7 +59,7 @@ export const config = {
   matcher: [
     {
       source:
-        '/((?!api|_next/static|_next/image|favicons|fonts|projects|robots.txt|sitemap.xml).*)',
+        '/((?!api|\\.well-known(?:/|$)|_next/static|_next/image|favicons|fonts|projects|robots.txt|sitemap.xml).*)',
       missing: [
         { type: 'header', key: 'next-router-prefetch' },
         { type: 'header', key: 'purpose', value: 'prefetch' },
