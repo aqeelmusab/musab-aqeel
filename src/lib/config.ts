@@ -28,10 +28,10 @@ export const SOCIAL_LINKS: readonly SocialLink[] = [
   },
   {
     label: 'WhatsApp',
-    href: 'https://wa.me/19295664609?text=Musab%2C%20I%20have%20a%20new%20build%20ready%20for%20scoping.%20I%27ll%20drop%20the%20details%20below%3A',
+    href: 'https://wa.me/14253585892?text=Musab%2C%20I%20have%20a%20new%20build%20ready%20for%20scoping.%20I%27ll%20drop%20the%20details%20below%3A',
   },
   {
     label: 'X / Twitter',
-    href: 'https://x.com/aqeelmusab',
+    href: 'https://x.com/aqeel_musab',
   },
 ]
