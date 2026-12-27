@@ -2,6 +2,8 @@
 
 import { useRouter } from 'next/navigation'
 
+import { captureProjectCovers } from '@/lib/project-cover-flip'
+
 interface BackButtonProps {
   fallbackHref?: string
 }
@@ -19,6 +21,8 @@ export default function BackButton({ fallbackHref = '/' }: BackButtonProps) {
         hasSameOriginReferrer = false
       }
     }
+
+    captureProjectCovers()
 
     if (window.history.length > 1 && hasSameOriginReferrer) {
       router.back()

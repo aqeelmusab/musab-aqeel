@@ -1,6 +1,5 @@
 'use client'
 
-import { motion } from 'motion/react'
 import Image from 'next/image'
 import {
   type CSSProperties,
@@ -10,7 +9,7 @@ import {
   useState,
 } from 'react'
 
-import { duration, ease } from '@/lib/motion'
+import { useProjectCoverFlip } from '@/components/work/useProjectCoverFlip'
 
 interface ProjectImageData {
   slug: string
@@ -43,6 +42,9 @@ export function ProjectCoverImage({
 }: ProjectCoverImageProps) {
   const [loaded, setLoaded] = useState(false)
   const imgRef = useRef<HTMLImageElement>(null)
+  const coverRef = useRef<HTMLDivElement>(null)
+
+  useProjectCoverFlip(project.slug, coverRef)
 
   // Browsers (notably Safari) often skip `onLoad` for already-cached images,
   // which would leave the `<img>` stuck at opacity:0. Sync the loaded state
@@ -54,32 +56,33 @@ export function ProjectCoverImage({
   }, [])
 
   return (
-    <motion.div
-      layoutId={`project-image-${project.slug}`}
-      className={`relative overflow-hidden ${aspectClassName} ${className}`.trim()}
-      style={{ backgroundColor: 'var(--color-surface)' }}
-      transition={{
-        layout: { duration: duration.layout, ease: ease.layout },
-      }}
-    >
-      {!loaded && <div className="skeleton-shimmer absolute inset-0" />}
-      <Image
-        ref={imgRef}
-        src={project.coverImage}
-        alt={project.title}
-        fill
-        priority={priority}
-        className={`max-w-none object-cover ${loaded ? 'opacity-100' : 'opacity-0'} ${imageClassName}`.trim()}
-        sizes={sizes}
-        onLoad={() => setLoaded(true)}
-      />
-      {overlayStyle && (
-        <div
-          className={`absolute inset-0 ${overlayClassName}`.trim()}
-          style={overlayStyle}
+    // The slot holds the space in the page while the cover inside it morphs.
+    <div className={`relative ${aspectClassName}`}>
+      <div
+        ref={coverRef}
+        data-flip-id={`project-image-${project.slug}`}
+        className={`absolute inset-0 overflow-hidden ${className}`.trim()}
+        style={{ backgroundColor: 'var(--color-surface)' }}
+      >
+        {!loaded && <div className="skeleton-shimmer absolute inset-0" />}
+        <Image
+          ref={imgRef}
+          src={project.coverImage}
+          alt={project.title}
+          fill
+          priority={priority}
+          className={`max-w-none object-cover ${loaded ? 'opacity-100' : 'opacity-0'} ${imageClassName}`.trim()}
+          sizes={sizes}
+          onLoad={() => setLoaded(true)}
         />
-      )}
-      {children}
-    </motion.div>
+        {overlayStyle && (
+          <div
+            className={`absolute inset-0 ${overlayClassName}`.trim()}
+            style={overlayStyle}
+          />
+        )}
+        {children}
+      </div>
+    </div>
   )
 }

@@ -1,24 +1,81 @@
 'use client'
 
-import { motion } from 'motion/react'
+import { useGSAP } from '@gsap/react'
+import { gsap } from 'gsap'
+import { useRef } from 'react'
 import RevealText from '@/components/ui/reveal/RevealText'
 import Tag from '@/components/ui/Tag'
 import ProjectCard from '@/components/work/ProjectCard'
 import { ProjectCoverImage } from '@/components/work/ProjectCoverImage'
 import { WorkDivider, WorkSection } from '@/components/work/WorkSection'
-import { ease } from '@/lib/motion'
+import { usePrefersReducedMotion } from '@/lib/hooks/usePrefersReducedMotion'
+import { easeFn } from '@/lib/motion'
+import { playOnNextTick } from '@/lib/play-on-next-tick'
 import { getOtherProjects } from '@/lib/projects'
 import type { Project } from '@/types'
+
+gsap.registerPlugin(useGSAP)
+
+const caseFades = {
+  meta: { y: 8, duration: 0.4, delay: 0.3 },
+  title: { y: 12, duration: 0.5, delay: 0.35 },
+  content: { y: 20, duration: 0.6, delay: 0.45 },
+} as const
+
+type CaseFade = keyof typeof caseFades
+
+/** Hidden state, rendered on the server so nothing flashes before mount. */
+function fadeSeed(name: CaseFade) {
+  return {
+    opacity: 0,
+    transform: `translateY(${caseFades[name].y}px)`,
+  }
+}
 
 interface CaseStudyProps {
   project: Project
 }
 
 export default function CaseStudy({ project }: CaseStudyProps) {
+  const articleRef = useRef<HTMLElement>(null)
+  const reducedMotion = usePrefersReducedMotion()
   const otherProjects = getOtherProjects(project.slug)
 
+  useGSAP(
+    () => {
+      const targets = gsap.utils.toArray<HTMLElement>('[data-case-fade]')
+
+      // The seed hides content, so reduced motion has to reveal it explicitly.
+      if (reducedMotion) {
+        gsap.killTweensOf(targets)
+        gsap.set(targets, { opacity: 1, clearProps: 'transform' })
+        return
+      }
+
+      const fades = gsap.timeline()
+      for (const target of targets) {
+        const { duration, delay } =
+          caseFades[target.dataset.caseFade as CaseFade]
+
+        fades.to(
+          target,
+          {
+            opacity: 1,
+            y: 0,
+            duration,
+            ease: easeFn.out,
+            clearProps: 'transform',
+          },
+          delay,
+        )
+      }
+      return playOnNextTick(fades)
+    },
+    { scope: articleRef, dependencies: [reducedMotion] },
+  )
+
   return (
-    <article>
+    <article ref={articleRef}>
       {/* Hero image */}
       <ProjectCoverImage
         project={project}
@@ -32,32 +89,28 @@ export default function CaseStudy({ project }: CaseStudyProps) {
         sizes="(max-width: 768px) 100vw, 100vw"
       >
         <div className="absolute bottom-8 left-6 md:left-12 lg:left-24">
-          <motion.p
-            initial={{ opacity: 0, y: 8 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.4, ease: ease.out, delay: 0.3 }}
+          <p
+            data-case-fade="meta"
             className="mb-2 font-mono text-xs"
-            style={{ color: 'var(--color-text-secondary)' }}
+            style={{
+              ...fadeSeed('meta'),
+              color: 'var(--color-text-secondary)',
+            }}
           >
             {project.type} / {project.year}
-          </motion.p>
-          <motion.h1
-            initial={{ opacity: 0, y: 12 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.5, ease: ease.out, delay: 0.35 }}
+          </p>
+          <h1
+            data-case-fade="title"
             className="font-display text-3xl font-semibold tracking-tight md:text-5xl lg:text-6xl"
+            style={fadeSeed('title')}
           >
             {project.title}
-          </motion.h1>
+          </h1>
         </div>
       </ProjectCoverImage>
 
       {/* Content */}
-      <motion.div
-        initial={{ opacity: 0, y: 20 }}
-        animate={{ opacity: 1, y: 0 }}
-        transition={{ duration: 0.6, ease: ease.out, delay: 0.45 }}
-      >
+      <div data-case-fade="content" style={fadeSeed('content')}>
         {/* Overview */}
         <WorkSection containerClassName="grid grid-cols-1 gap-12 lg:grid-cols-3">
           <div className="lg:col-span-2">
@@ -201,7 +254,7 @@ export default function CaseStudy({ project }: CaseStudyProps) {
             ))}
           </div>
         </WorkSection>
-      </motion.div>
+      </div>
     </article>
   )
 }
