@@ -1,15 +1,17 @@
 'use client'
 
-import { motion } from 'motion/react'
-import type { RefObject } from 'react'
+import { gsap } from 'gsap'
+import { type RefObject, useLayoutEffect, useRef, useState } from 'react'
 
 import MagneticButton from '@/components/ui/MagneticButton'
 import { CONTACT_EMAIL, CONTACT_EMAIL_HREF, SITE_NAME } from '@/lib/config'
-import { duration, ease } from '@/lib/motion'
+import { duration, easeFn } from '@/lib/motion'
+import { playOnNextTick } from '@/lib/play-on-next-tick'
 
 import {
-  MOBILE_MENU_CLOSED_CLIP_PATH,
-  MOBILE_MENU_OPEN_CLIP_PATH,
+  getMobileMenuClipPath,
+  MOBILE_MENU_CLOSED_RADIUS,
+  MOBILE_MENU_OPEN_RADIUS,
   NAV_LINKS,
 } from './constants'
 
@@ -22,7 +24,9 @@ interface DesktopNavLinksProps extends NavActionProps {
 }
 
 interface MobileMenuProps extends DesktopNavLinksProps {
+  isOpen: boolean
   menuRef: RefObject<HTMLDivElement | null>
+  onExitComplete: () => void
 }
 
 function getMobileLinkColor(activeSection: string, href: string) {
@@ -99,95 +103,142 @@ export function DesktopActions({ onNavigate }: NavActionProps) {
 
 export function MobileMenu({
   activeSection,
+  isOpen,
   menuRef,
+  onExitComplete,
   onNavigate,
 }: MobileMenuProps) {
+  const linksRef = useRef<HTMLDivElement>(null)
+  const footerRef = useRef<HTMLDivElement>(null)
+  // The circle is tweened as a plain number: GSAP can't reliably interpolate a
+  // clip-path that contains `calc()`, least of all from a half-finished one.
+  const clipRadiusRef = useRef({ value: MOBILE_MENU_CLOSED_RADIUS })
+  const isSeededRef = useRef(false)
+
+  // While closing, keep showing (and acting on) what was there when it was
+  // last open, so the highlight doesn't jump under a collapsing overlay.
+  const [content, setContent] = useState({ activeSection, onNavigate })
+  if (
+    isOpen &&
+    (content.activeSection !== activeSection ||
+      content.onNavigate !== onNavigate)
+  ) {
+    setContent({ activeSection, onNavigate })
+  }
+
+  useLayoutEffect(() => {
+    const menu = menuRef.current
+    const footer = footerRef.current
+    if (!menu || !footer || !linksRef.current) return
+
+    const links = gsap.utils.toArray<HTMLElement>(
+      '[data-menu-link]',
+      linksRef.current,
+    )
+    const clipRadius = clipRadiusRef.current
+
+    if (!isSeededRef.current) {
+      isSeededRef.current = true
+      gsap.set(links, { yPercent: 110 })
+      gsap.set(footer, { opacity: 0, y: 12 })
+    }
+
+    const writeClipPath = () => {
+      menu.style.clipPath = getMobileMenuClipPath(clipRadius.value)
+    }
+
+    // Every tween starts from wherever the last one stopped, so reversing
+    // mid-flight is seamless.
+    const timeline = gsap.timeline()
+
+    if (isOpen) {
+      timeline
+        .to(
+          clipRadius,
+          {
+            value: MOBILE_MENU_OPEN_RADIUS,
+            duration: duration.mobileMenuClipOpen,
+            ease: easeFn.layout,
+            onUpdate: writeClipPath,
+          },
+          0,
+        )
+        .to(
+          links,
+          { yPercent: 0, duration: 0.65, ease: easeFn.out, stagger: 0.075 },
+          0.2,
+        )
+        .to(footer, { opacity: 1, y: 0, duration: 0.5, ease: easeFn.out }, 0.58)
+    } else {
+      timeline
+        .to(
+          clipRadius,
+          {
+            value: MOBILE_MENU_CLOSED_RADIUS,
+            duration: duration.mobileMenuClipClose,
+            ease: easeFn.overlayExit,
+            onUpdate: writeClipPath,
+          },
+          0,
+        )
+        .to(
+          links,
+          { yPercent: 110, duration: 0.48, ease: easeFn.in, stagger: 0.05 },
+          0,
+        )
+        .to(footer, { opacity: 0, y: 8, duration: 0.38, ease: easeFn.in }, 0.06)
+        .eventCallback('onComplete', onExitComplete)
+    }
+
+    const cancelStart = playOnNextTick(timeline)
+
+    return () => {
+      cancelStart()
+      timeline.kill()
+    }
+  }, [isOpen, menuRef, onExitComplete])
+
   return (
-    <motion.div
-      key="mobile-menu"
+    <div
       ref={menuRef}
       role="dialog"
       aria-modal="true"
       aria-label="Navigation menu"
       tabIndex={-1}
       className="fixed inset-0 z-40 flex h-dvh flex-col focus:outline-none"
-      style={{ backgroundColor: 'var(--color-bg)' }}
-      initial={{ clipPath: MOBILE_MENU_CLOSED_CLIP_PATH }}
-      animate={{
-        clipPath: MOBILE_MENU_OPEN_CLIP_PATH,
-        transition: {
-          duration: duration.mobileMenuClipOpen,
-          ease: ease.layout,
-        },
-      }}
-      exit={{
-        clipPath: MOBILE_MENU_CLOSED_CLIP_PATH,
-        transition: {
-          duration: duration.mobileMenuClipClose,
-          ease: ease.overlayExit,
-        },
+      style={{
+        backgroundColor: 'var(--color-bg)',
+        clipPath: getMobileMenuClipPath(MOBILE_MENU_CLOSED_RADIUS),
       }}
     >
       <div className="h-16 shrink-0" />
 
-      <div className="flex flex-1 flex-col justify-center px-6">
-        {NAV_LINKS.map((link, index) => (
+      <div ref={linksRef} className="flex flex-1 flex-col justify-center px-6">
+        {NAV_LINKS.map((link) => (
           <div key={link.href} className="overflow-hidden">
-            <motion.div
-              initial={{ y: '110%' }}
-              animate={{
-                y: '0%',
-                transition: {
-                  duration: 0.65,
-                  ease: ease.out,
-                  delay: 0.2 + index * 0.075,
-                },
-              }}
-              exit={{
-                y: '110%',
-                transition: {
-                  duration: 0.48,
-                  ease: ease.in,
-                  delay: index * 0.05,
-                },
-              }}
-            >
+            <div data-menu-link>
               <button
                 type="button"
-                onClick={() => onNavigate(link.href)}
+                onClick={() => content.onNavigate(link.href)}
                 className="block w-full rounded-sm py-1 text-left outline-none focus-visible:ring-1 focus-visible:ring-white/20"
               >
                 <span
                   className="font-display block leading-[0.9] font-bold tracking-tight uppercase transition-colors duration-200"
                   style={{
                     fontSize: 'clamp(3rem, 14vw, 5.5rem)',
-                    color: getMobileLinkColor(activeSection, link.href),
+                    color: getMobileLinkColor(content.activeSection, link.href),
                   }}
                 >
                   {link.label}
                 </span>
               </button>
-            </motion.div>
+            </div>
           </div>
         ))}
       </div>
 
-      <motion.div
-        initial={{ opacity: 0, y: 12 }}
-        animate={{
-          opacity: 1,
-          y: 0,
-          transition: {
-            duration: 0.5,
-            ease: ease.out,
-            delay: 0.58,
-          },
-        }}
-        exit={{
-          opacity: 0,
-          y: 8,
-          transition: { duration: 0.38, ease: ease.in, delay: 0.06 },
-        }}
+      <div
+        ref={footerRef}
         className="flex shrink-0 items-center justify-between px-6 pb-8"
       >
         <div className="flex flex-col gap-1.5">
@@ -223,7 +274,7 @@ export function MobileMenu({
             →
           </span>
         </a>
-      </motion.div>
-    </motion.div>
+      </div>
+    </div>
   )
 }
