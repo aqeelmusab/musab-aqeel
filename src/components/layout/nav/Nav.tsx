@@ -1,6 +1,5 @@
 'use client'
 
-import { AnimatePresence } from 'motion/react'
 import { usePathname, useRouter } from 'next/navigation'
 import { type MouseEvent, useCallback, useRef, useState } from 'react'
 import {
@@ -31,6 +30,8 @@ const DESKTOP_SCROLL_DURATION = 1
 
 export default function Nav() {
   const [mobileOpen, setMobileOpen] = useState(false)
+  // Outlives `mobileOpen` so the menu can play its exit before unmounting.
+  const [menuMounted, setMenuMounted] = useState(false)
   const menuRef = useRef<HTMLDivElement>(null)
   const pathname = usePathname()
   const router = useRouter()
@@ -48,6 +49,10 @@ export default function Nav() {
   const visibleActiveSection =
     isReadyToAnimate && pathname === HOME_PATH ? activeSection : ''
 
+  if (mobileOpen && !menuMounted) {
+    setMenuMounted(true)
+  }
+
   useMobileMenuEffects(
     mobileOpen,
     lenisRef,
@@ -58,6 +63,10 @@ export default function Nav() {
 
   const closeMobileMenu = useCallback(() => {
     setMobileOpen(false)
+  }, [])
+
+  const handleMenuExitComplete = useCallback(() => {
+    setMenuMounted(false)
   }, [])
 
   const handleLogoClick = useCallback(
@@ -179,15 +188,15 @@ export default function Nav() {
         </nav>
       </header>
 
-      <AnimatePresence>
-        {mobileOpen && (
-          <MobileMenu
-            activeSection={visibleActiveSection}
-            menuRef={menuRef}
-            onNavigate={handleNavClick}
-          />
-        )}
-      </AnimatePresence>
+      {menuMounted && (
+        <MobileMenu
+          activeSection={visibleActiveSection}
+          isOpen={mobileOpen}
+          menuRef={menuRef}
+          onExitComplete={handleMenuExitComplete}
+          onNavigate={handleNavClick}
+        />
+      )}
     </>
   )
 }
