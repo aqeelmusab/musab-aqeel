@@ -1,7 +1,7 @@
-import Link from 'next/link'
 import RevealText from '@/components/ui/reveal/RevealText'
 import SplitText from '@/components/ui/reveal/SplitText'
 import ProjectCard from '@/components/work/ProjectCard'
+import WorkIndexLink from '@/components/work/WorkIndexLink'
 import { getFeaturedProjects } from '@/lib/projects'
 
 export default function Work() {
@@ -27,13 +27,12 @@ export default function Work() {
             </SplitText>
           </div>
           <RevealText delay={0.1}>
-            <Link
-              href="/work"
+            <WorkIndexLink
               className="font-body hidden items-center gap-2 text-sm md:flex"
               style={{ color: 'var(--color-text-secondary)' }}
             >
               View all <span aria-hidden="true">→</span>
-            </Link>
+            </WorkIndexLink>
           </RevealText>
         </div>
 
@@ -51,9 +50,9 @@ export default function Work() {
 
         {/* Mobile-only bottom button */}
         <RevealText delay={0.2} className="mt-8 md:hidden">
-          <Link href="/work" className="btn-outline w-full text-center">
+          <WorkIndexLink className="btn-outline w-full text-center">
             View all projects
-          </Link>
+          </WorkIndexLink>
         </RevealText>
       </div>
     </section>

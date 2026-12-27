@@ -9,6 +9,7 @@ import CustomCursor from '@/components/ui/cursor/CustomCursor'
 import InputModalityWatcher from '@/components/ui/InputModalityWatcher'
 import Intro from '@/components/ui/intro/Intro'
 import IntroFilterDefs from '@/components/ui/intro/IntroFilterDefs'
+import ProjectCoverFlipWatcher from '@/components/work/ProjectCoverFlipWatcher'
 import {
   SITE_NAME,
   SITE_SHORT_TITLE,
@@ -181,15 +182,17 @@ export default function RootLayout({
         <script type="application/ld+json">
           {serializeJsonLd(websiteJsonLd)}
         </script>
-        {/* No-JS fallback: the reveal-on-scroll system, the intro screen, and
-          the MainWrapper offset all rely on client-side JS to make content
-          visible. Without JS, surface everything and hide the intro. */}
+        {/* No-JS fallback: the reveal-on-scroll system, the intro screen, the
+          MainWrapper offset, and the hero / case-study fades all rely on
+          client-side JS to make content visible. Without JS, surface
+          everything and hide the intro. */}
         <noscript>
-          <style>{`[data-reveal],[data-main-wrapper]{opacity:1!important;transform:none!important}.intro{display:none!important}`}</style>
+          <style>{`[data-reveal],[data-main-wrapper],[data-hero-fade],[data-case-fade]{opacity:1!important;transform:none!important}.intro{display:none!important}`}</style>
         </noscript>
       </head>
       <body>
         <InputModalityWatcher />
+        <ProjectCoverFlipWatcher />
         <a href="#main-content" className="skip-link">
           Skip to main content
         </a>

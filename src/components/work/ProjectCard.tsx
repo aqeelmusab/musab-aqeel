@@ -6,6 +6,7 @@ import { useRouter } from 'next/navigation'
 import { type MouseEvent, useCallback, useEffect, useRef } from 'react'
 import Tag from '@/components/ui/Tag'
 import { ProjectCoverImage } from '@/components/work/ProjectCoverImage'
+import { captureProjectCovers } from '@/lib/project-cover-flip'
 import type { Project } from '@/types'
 
 const TRANSITION_DURATION_MS = 350
@@ -58,8 +59,13 @@ export default function ProjectCard({
       const linkEl = e.currentTarget as HTMLElement
       const card = linkEl.querySelector('.card-wrapper') as HTMLElement | null
 
-      if (!card) {
+      const navigate = () => {
+        captureProjectCovers(project.slug)
         router.push(href)
+      }
+
+      if (!card) {
+        navigate()
         return
       }
 
@@ -94,11 +100,9 @@ export default function ProjectCard({
         gsap.to(meta, { opacity: 0, y: 8, duration: 0.2, ease: 'power2.in' })
       }
 
-      navTimerRef.current = setTimeout(() => {
-        router.push(href)
-      }, TRANSITION_DURATION_MS)
+      navTimerRef.current = setTimeout(navigate, TRANSITION_DURATION_MS)
     },
-    [href, router],
+    [href, project.slug, router],
   )
 
   const handlePrefetch = useCallback(() => {
