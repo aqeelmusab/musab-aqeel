@@ -1,17 +1,16 @@
 # Musab Aqeel
 
-Personal portfolio and case-study site. Next.js 16 App Router: the home and work surfaces prerender like you'd expect on Vercel, but this is not `output: 'export'`; production is still `next start` on Node. GSAP, Motion (formerly Framer Motion), and Lenis handle the motion layer.
+Personal portfolio and case-study site. Next.js 16 App Router: the home and work surfaces prerender like you'd expect on Vercel, but this is not `output: 'export'`; production is still `next start` on Node. GSAP and Lenis handle the motion layer.
 
 ## Stack
 
 - **Next.js 16.4** App Router, Turbopack build, React 19.3
 - **TypeScript 7** strict mode, `@/` path alias to `src/`
-- **GSAP** scroll-triggered reveals, intro choreography, cursor/logo micro-animations
-- **Motion** layout transitions, magnetic buttons, mobile menu clip-path, cursor springs
+- **GSAP** (with `@gsap/react`, ScrollTrigger and Flip) for every animation: reveals, intro choreography, mobile menu clip-path, project cover morphs, and the ticker behind the in-house springs that drive the cursor and magnetic buttons
 - **Lenis** smooth wheel scroll on desktop (native touch on mobile)
 - **Tailwind CSS 4** plus a small hand-written layer in `src/app/globals.css`
 - **Vitest 5.1** for unit and route specs under `tests/` (layout mirrors `src/` where helpful)
-- **Playwright 1.65** for end-to-end Chromium specs under `tests/e2e/`, including contact-form success and failure smoke tests
+- **Playwright 1.65** for end-to-end Chromium specs under `tests/e2e/`, including contact-form success and failure smoke tests and motion checks (intro, cursor, mobile menu, cover morphs)
 - **Proxy** (Next 16's renamed middleware): sets CSP on matched requests. Script-src skips nonces so static routes still hydrate; the comment at the top of `src/proxy.ts` explains the tradeoff.
 - **CI** installs dependencies and Chromium with a frozen lockfile, runs the full verify pipeline, and uploads the Playwright report on failure
 - **Pre-push** checks that `pnpm-lock.yaml` still matches `package.json`
@@ -97,6 +96,7 @@ src/components/ui/cursor/
 ├── CustomCursor.tsx      entry, imported by app/layout.tsx
 ├── CursorVisual.tsx      dot + ring follower
 ├── useCustomCursor.ts    mouse state + ripple lifecycle
+├── ring-colors.ts        ring colors + linear-light blend
 └── constants.ts          sizes, states
 ```
 
@@ -133,10 +133,11 @@ pnpm-workspace.yaml       pnpm install-script approvals and dependency security 
 
 - **Intro** (`src/components/ui/intro/Intro.tsx`, `src/lib/contexts/IntroContext.tsx`): ~3s splash on first load. Role words morph (Developer / Architect / Operator) through an SVG alpha filter mounted at the body (`IntroFilterDefs`) so Safari behaves. Counter animates in with per-character stagger. Exit moves the panel with `yPercent: -105` and lifts the wrapper in parallel; no clip-path, fewer browser headaches.
 
-- **Custom cursor** (`src/components/ui/cursor/`): dot + ring follower with loose springs, `mix-blend-difference`, state from `data-cursor` and DOM walks. Click ripples use captured coords and fixed size/color; timers clean them up.
+- **Custom cursor** (`src/components/ui/cursor/`): dot + ring follower on closed-form springs (`src/lib/spring.ts`) written straight to the DOM, `mix-blend-difference`, state from `data-cursor` and DOM walks. Click ripples use captured coords and fixed size/color; timers clean them up.
 
 - **Text reveal** (`src/components/ui/reveal/`): `SplitText` word slides, `RevealText` fade/slide, shared scroll wiring in `text-animation.ts`. Optional `DustFilterSvg` distortion turns off on coarse pointers to spare mobile GPUs.
 
+- **Project cover morphs** (`src/lib/project-cover-flip.ts`, `src/components/work/useProjectCoverFlip.ts`): covers are measured before the old route unmounts (card click, Back button, browser Back/Forward), then the new route's cover is resized from that box with GSAP Flip. Skipped when either end is off screen or the visitor prefers reduced motion.
 - **Smooth scroll** (`src/lib/contexts/SmoothScroll.tsx`, `src/lib/smooth-scroll-helpers.ts`): Lenis on desktop wheel, native touch (`syncTouch: false`). `src/lib/scroll-navigation.ts` defaults programmatic scrolls to a bouncy `scrollEaseOut`. Nested scroll areas opt out with `data-lenis-prevent`.
 
 - **Contact** (`src/lib/contact/`): honeypot, timing guard, Upstash-backed rate limit when configured (in-memory fallback otherwise), strict validation, and a 32 KB streaming request-body limit, then webhook delivery. The webhook auto-targets Discord, Slack, or a generic JSON consumer based on the URL, shaping each payload and respecting per-provider length limits. `submitContactRequest` applies a 15-second client timeout and maps API failures to typed, display-ready results. `tests/lib/contact/contact.test.ts` exercises the route end to end, `tests/lib/contact/submit.test.ts` covers client submission, and `tests/e2e/contact.spec.ts` covers the rendered form.
