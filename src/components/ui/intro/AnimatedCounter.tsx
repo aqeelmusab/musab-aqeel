@@ -1,8 +1,13 @@
 'use client'
 
-import { motion } from 'motion/react'
+import { useGSAP } from '@gsap/react'
+import { gsap } from 'gsap'
+import { useRef } from 'react'
 
-import { ease } from '@/lib/motion'
+import { easeFn } from '@/lib/motion'
+import { playOnNextTick } from '@/lib/play-on-next-tick'
+
+gsap.registerPlugin(useGSAP)
 
 /**
  * Counter styled to match the SplitText pattern used elsewhere on the site:
@@ -31,6 +36,7 @@ function padCounter(value: number): string {
 }
 
 export default function AnimatedCounter({ value }: AnimatedCounterProps) {
+  const ref = useRef<HTMLSpanElement>(null)
   const padded = padCounter(value)
   // Character positions are stable: React reconciles by index so the
   // digit spans update in place as `padded` changes, without remounting.
@@ -45,8 +51,29 @@ export default function AnimatedCounter({ value }: AnimatedCounterProps) {
     ']',
   ]
 
+  useGSAP(
+    () => {
+      // `y: 0` drops the pixel offset GSAP reads back from the SSR transform,
+      // leaving `yPercent` as the only thing moving.
+      const entry = gsap.fromTo(
+        '[data-counter-char]',
+        { y: 0, yPercent: 110 },
+        {
+          yPercent: 0,
+          duration: ENTRY_DURATION,
+          ease: easeFn.out,
+          delay: BASE_DELAY,
+          stagger: STAGGER,
+        },
+      )
+      return playOnNextTick(entry)
+    },
+    { scope: ref },
+  )
+
   return (
     <span
+      ref={ref}
       role="img"
       className="font-mono text-sm text-white/60 tabular-nums md:text-base"
       aria-label={`${value} percent`}
@@ -58,18 +85,13 @@ export default function AnimatedCounter({ value }: AnimatedCounterProps) {
           aria-hidden="true"
           className="inline-block overflow-hidden align-bottom"
         >
-          <motion.span
+          <span
+            data-counter-char
             className="inline-block"
-            initial={{ y: '110%' }}
-            animate={{ y: '0%' }}
-            transition={{
-              duration: ENTRY_DURATION,
-              ease: ease.out,
-              delay: BASE_DELAY + index * STAGGER,
-            }}
+            style={{ transform: 'translateY(110%)' }}
           >
             {char}
-          </motion.span>
+          </span>
         </span>
       ))}
     </span>

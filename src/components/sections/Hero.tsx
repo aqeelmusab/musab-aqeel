@@ -1,32 +1,61 @@
 'use client'
 
+import { useGSAP } from '@gsap/react'
 import { gsap } from 'gsap'
-import { motion } from 'motion/react'
 import { useEffect, useRef } from 'react'
 import MagneticButton from '@/components/ui/MagneticButton'
 import SplitText from '@/components/ui/reveal/SplitText'
 import { useIntro } from '@/lib/contexts/IntroContext'
 import { useLenisRef } from '@/lib/contexts/LenisContext'
 import { usePrefersReducedMotion } from '@/lib/hooks/usePrefersReducedMotion'
-import { duration, ease } from '@/lib/motion'
+import { duration, easeFn } from '@/lib/motion'
+import { playOnNextTick } from '@/lib/play-on-next-tick'
 import { scrollToHashSection } from '@/lib/scroll-navigation'
 
+gsap.registerPlugin(useGSAP)
+
+/** Hidden state, rendered on the server so nothing flashes before the intro. */
+const fadeSeed = { opacity: 0, transform: 'translateY(12px)' } as const
+
 export default function Hero() {
+  const sectionRef = useRef<HTMLElement>(null)
   const scrollLineRef = useRef<HTMLDivElement>(null)
   const { isReadyToAnimate } = useIntro()
   const lenisRef = useLenisRef()
   const reducedMotion = usePrefersReducedMotion()
 
-  const fadeUp = (delay: number) => ({
-    initial: { opacity: 0, y: 12 } as const,
-    animate: isReadyToAnimate
-      ? {
-          opacity: 1,
-          y: 0,
-          transition: { duration: duration.base, ease: ease.out, delay },
-        }
-      : { opacity: 0, y: 12 },
-  })
+  // Each `data-hero-fade` value is that element's delay in seconds.
+  useGSAP(
+    () => {
+      const targets = gsap.utils.toArray<HTMLElement>('[data-hero-fade]')
+
+      // The seed hides content, so reduced motion has to reveal it explicitly.
+      if (reducedMotion) {
+        gsap.killTweensOf(targets)
+        gsap.set(targets, { opacity: 1, clearProps: 'transform' })
+        return
+      }
+
+      if (!isReadyToAnimate) return
+
+      const fades = gsap.timeline()
+      for (const target of targets) {
+        fades.to(
+          target,
+          {
+            opacity: 1,
+            y: 0,
+            duration: duration.base,
+            ease: easeFn.out,
+            clearProps: 'transform',
+          },
+          Number(target.dataset.heroFade),
+        )
+      }
+      return playOnNextTick(fades)
+    },
+    { scope: sectionRef, dependencies: [isReadyToAnimate, reducedMotion] },
+  )
 
   useEffect(() => {
     if (!scrollLineRef.current || !isReadyToAnimate) return
@@ -50,6 +79,7 @@ export default function Hero() {
 
   return (
     <section
+      ref={sectionRef}
       aria-label="Introduction"
       className="hero relative flex flex-col px-6 pt-28 pb-16 md:px-12 md:pt-32 md:pb-24 lg:px-24"
     >
@@ -90,19 +120,24 @@ export default function Hero() {
           </SplitText>
         </div>
 
-        <motion.p
-          {...fadeUp(0.35)}
+        <p
+          data-hero-fade="0.35"
           className="font-body mb-8 max-w-150 text-base leading-relaxed md:mb-12 md:text-lg"
           style={{
+            ...fadeSeed,
             fontWeight: 300,
             color: 'var(--color-text-secondary)',
           }}
         >
           I take complete projects from zero to production, across any stack, at
           a pace most teams cannot match.
-        </motion.p>
+        </p>
 
-        <motion.div {...fadeUp(0.5)} className="flex items-center gap-5">
+        <div
+          data-hero-fade="0.5"
+          className="flex items-center gap-5"
+          style={fadeSeed}
+        >
           <MagneticButton
             className="btn-outline md:px-8 md:py-3.5 md:text-base"
             onClick={() =>
@@ -122,22 +157,23 @@ export default function Hero() {
               →
             </span>
           </MagneticButton>
-        </motion.div>
+        </div>
       </div>
 
       {/* Bottom bar - social proof left, scroll indicator right */}
       <div className="relative z-10 flex items-end justify-between">
-        <motion.p
-          {...fadeUp(0.7)}
+        <p
+          data-hero-fade="0.7"
           className="font-mono text-[10px] tracking-widest uppercase md:text-xs"
-          style={{ color: 'var(--color-text-tertiary)' }}
+          style={{ ...fadeSeed, color: 'var(--color-text-tertiary)' }}
         >
           Trusted by 25+ clients worldwide
-        </motion.p>
+        </p>
 
-        <motion.div
-          {...fadeUp(0.85)}
+        <div
+          data-hero-fade="0.85"
           className="ml-4 flex shrink-0 flex-col items-center gap-2"
+          style={fadeSeed}
           aria-hidden="true"
         >
           <span
@@ -157,7 +193,7 @@ export default function Hero() {
               transform: 'scaleY(0)',
             }}
           />
-        </motion.div>
+        </div>
       </div>
     </section>
   )
