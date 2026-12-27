@@ -1,8 +1,19 @@
+import { cubicBezier } from '@/lib/cubic-bezier'
+
 export const ease = {
   out: [0.16, 1, 0.3, 1] as const,
   in: [0.7, 0, 0.84, 0] as const,
   layout: [0.32, 0.72, 0, 1] as const,
   overlayExit: [0.5, 0, 0.75, 0] as const,
+}
+
+/** The `ease` curves (plus cursor-only ones) as functions GSAP can consume. */
+export const easeFn = {
+  out: cubicBezier(...ease.out),
+  in: cubicBezier(...ease.in),
+  layout: cubicBezier(...ease.layout),
+  overlayExit: cubicBezier(...ease.overlayExit),
+  cursorUi: cubicBezier(0.22, 1, 0.36, 1),
 }
 
 export const duration = {
