@@ -1,12 +1,40 @@
 'use client'
 
-import { motion, useMotionValue, useSpring } from 'motion/react'
 import Link from 'next/link'
-import { type MouseEvent, type ReactNode, useRef, useState } from 'react'
+import {
+  type KeyboardEvent,
+  type MouseEvent,
+  type PointerEvent,
+  type ReactNode,
+  useEffect,
+  useRef,
+  useState,
+} from 'react'
 
 import { useHoverFinePointer } from '@/lib/hooks/useHoverFinePointer'
+import {
+  createSpringValue,
+  type SpringConfig,
+  type SpringValue,
+} from '@/lib/spring'
 
-const MotionLink = motion.create(Link)
+const magneticSpring: SpringConfig = { stiffness: 300, damping: 20 }
+
+const pressSpring: SpringConfig = {
+  stiffness: 550,
+  damping: 30,
+  mass: 1,
+  restSpeed: 10,
+  restDelta: 0.005,
+}
+
+const PRESSED_SCALE = 0.97
+
+interface ButtonSprings {
+  x: SpringValue
+  y: SpringValue
+  scale: SpringValue
+}
 
 function isInternalHref(href: string | undefined): href is string {
   return typeof href === 'string' && href.startsWith('/')
@@ -33,7 +61,9 @@ export default function MagneticButton({
   strength = 0.3,
   disabled = false,
 }: MagneticButtonProps) {
-  const ref = useRef<HTMLDivElement>(null)
+  const wrapperRef = useRef<HTMLDivElement>(null)
+  const targetRef = useRef<HTMLAnchorElement & HTMLButtonElement>(null)
+  const springsRef = useRef<ButtonSprings>(null)
   const [isHovered, setIsHovered] = useState(false)
 
   // The magnetic effect only makes sense for a fine, hover-capable pointer.
@@ -43,24 +73,67 @@ export default function MagneticButton({
   // ghost. Gating the transform off on touch removes the layer entirely.
   const isMagnetic = useHoverFinePointer()
 
-  const x = useMotionValue(0)
-  const y = useMotionValue(0)
+  useEffect(() => {
+    if (!isMagnetic) return
 
-  const springX = useSpring(x, { stiffness: 300, damping: 20 })
-  const springY = useSpring(y, { stiffness: 300, damping: 20 })
+    const x = createSpringValue(0, magneticSpring)
+    const y = createSpringValue(0, magneticSpring)
+    const scale = createSpringValue(1, pressSpring)
+
+    // Drop `transform` entirely at rest so no compositor layer lingers.
+    const writePosition = () => {
+      if (!wrapperRef.current) return
+      const atRest = x.get() === 0 && y.get() === 0
+      wrapperRef.current.style.transform = atRest
+        ? ''
+        : `translate(${x.get()}px, ${y.get()}px)`
+    }
+    const writeScale = () => {
+      if (!targetRef.current) return
+      targetRef.current.style.transform =
+        scale.get() === 1 ? '' : `scale(${scale.get()})`
+    }
+
+    x.subscribe(writePosition)
+    y.subscribe(writePosition)
+    scale.subscribe(writeScale)
+    springsRef.current = { x, y, scale }
+
+    return () => {
+      springsRef.current = null
+      for (const spring of [x, y, scale]) {
+        spring.jump(spring === scale ? 1 : 0)
+        spring.destroy()
+      }
+    }
+  }, [isMagnetic])
+
+  function press() {
+    springsRef.current?.scale.set(PRESSED_SCALE)
+  }
+
+  function release() {
+    springsRef.current?.scale.set(1)
+  }
+
+  // A button that disables itself on press never receives the matching
+  // keyup/pointerup, so let go of it here.
+  useEffect(() => {
+    if (disabled) springsRef.current?.scale.set(1)
+  }, [disabled])
 
   function handleMouseMove(e: MouseEvent) {
-    if (!ref.current) return
-    const rect = ref.current.getBoundingClientRect()
+    if (!wrapperRef.current) return
+    const rect = wrapperRef.current.getBoundingClientRect()
     const centerX = rect.left + rect.width / 2
     const centerY = rect.top + rect.height / 2
-    x.set((e.clientX - centerX) * strength)
-    y.set((e.clientY - centerY) * strength)
+    springsRef.current?.x.set((e.clientX - centerX) * strength)
+    springsRef.current?.y.set((e.clientY - centerY) * strength)
   }
 
   function handleMouseLeave() {
-    x.set(0)
-    y.set(0)
+    springsRef.current?.x.set(0)
+    springsRef.current?.y.set(0)
     setIsHovered(false)
   }
 
@@ -68,34 +141,48 @@ export default function MagneticButton({
   // prefetching works. External (or unset) hrefs fall through to a plain
   // <a>; non-anchor renders a <button>.
   const useInternalLink = as === 'a' && isInternalHref(href)
-  const Tag = useInternalLink
-    ? MotionLink
-    : as === 'a'
-      ? motion.a
-      : motion.button
+  const Tag = useInternalLink ? Link : as
 
   // Build props conditionally so we never pass an explicit `undefined`
   // (incompatible with exactOptionalPropertyTypes). Omitting a key is
   // equivalent to the previous `: undefined` branches at runtime.
-  // No `style` when non-magnetic: avoids a persistent transform/compositor
-  // layer (the source of the mobile remount ghost).
+  // No handlers when non-magnetic: nothing ever writes a transform, which
+  // avoids a persistent compositor layer (the mobile remount ghost).
   const magneticProps = isMagnetic
     ? {
         onMouseEnter: () => setIsHovered(true),
         onMouseLeave: handleMouseLeave,
-        style: { x: springX, y: springY },
         ...(disabled ? {} : { onMouseMove: handleMouseMove }),
+      }
+    : {}
+
+  const pressProps = isMagnetic
+    ? {
+        onPointerDown: (e: PointerEvent) => {
+          if (e.isPrimary && e.button === 0) press()
+        },
+        onPointerUp: release,
+        onPointerCancel: release,
+        onPointerLeave: release,
+        onBlur: release,
+        onKeyDown: (e: KeyboardEvent) => {
+          if (e.key === 'Enter') press()
+        },
+        onKeyUp: (e: KeyboardEvent) => {
+          if (e.key === 'Enter') release()
+        },
       }
     : {}
 
   const isButton = as === 'button'
 
   return (
-    <motion.div ref={ref} {...magneticProps}>
+    <div ref={wrapperRef} {...magneticProps}>
       <Tag
+        ref={targetRef}
         href={href as string}
         className={className}
-        whileTap={{ scale: 0.97 }}
+        {...pressProps}
         {...(onClick ? { onClick } : {})}
         {...(isButton ? { type: type ?? 'button', disabled } : {})}
         {...(disabled ? { 'aria-disabled': true } : {})}
@@ -103,6 +190,6 @@ export default function MagneticButton({
       >
         {children}
       </Tag>
-    </motion.div>
+    </div>
   )
 }

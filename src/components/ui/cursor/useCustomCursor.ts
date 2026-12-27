@@ -1,9 +1,9 @@
 'use client'
 
-import { animate, useMotionValue, useSpring } from 'motion/react'
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 
 import { usePrefersReducedMotion } from '@/lib/hooks/usePrefersReducedMotion'
+import { createSpringValue } from '@/lib/spring'
 
 import {
   CURSOR_RIPPLE_MS,
@@ -11,6 +11,7 @@ import {
   cursorDotSpring,
   cursorPressSpring,
   cursorReleaseSpring,
+  cursorRingSizeSpring,
   cursorRingSpring,
   getCursorRingSize,
 } from './constants'
@@ -57,6 +58,8 @@ function isAccentState(state: CursorState): boolean {
 
 export function useCustomCursor() {
   const reducedMotion = usePrefersReducedMotion()
+  const dotRef = useRef<HTMLDivElement>(null)
+  const ringRef = useRef<HTMLDivElement>(null)
   const visibleRef = useRef(false)
   const hasJumpedToMouseRef = useRef(false)
   const stateRef = useRef<CursorState>('default')
@@ -65,38 +68,6 @@ export function useCustomCursor() {
   const [hoverState, setHoverState] = useState<CursorState>('default')
   const [visible, setVisible] = useState(false)
   const [ripples, setRipples] = useState<CursorRipple[]>([])
-
-  const mouseX = useMotionValue(0)
-  const mouseY = useMotionValue(0)
-
-  const dotX = useSpring(mouseX, cursorDotSpring)
-  const dotY = useSpring(mouseY, cursorDotSpring)
-
-  const ringX = useSpring(mouseX, cursorRingSpring)
-  const ringY = useSpring(mouseY, cursorRingSpring)
-
-  const dotScale = useMotionValue(1)
-  const ringScale = useMotionValue(1)
-
-  const setCursorState = useCallback((next: CursorState) => {
-    if (next !== stateRef.current) {
-      stateRef.current = next
-      setHoverState(next)
-    }
-  }, [])
-
-  const updateStateFromPoint = useCallback(
-    (clientX: number, clientY: number) => {
-      const element = document.elementFromPoint(clientX, clientY)
-
-      if (!(element instanceof Element)) {
-        return
-      }
-
-      setCursorState(detectCursorState(element))
-    },
-    [setCursorState],
-  )
 
   useEffect(() => {
     if (reducedMotion) {
@@ -109,12 +80,74 @@ export function useCustomCursor() {
       return
     }
 
+    const dot = dotRef.current
+    const ring = ringRef.current
+    if (!dot || !ring) {
+      return
+    }
+
     const rippleTimers = new Set<number>()
 
     document.documentElement.classList.add('custom-cursor-active')
 
     let scrollRaf = 0
     let rippleIdCounter = 0
+
+    // Followers live outside React: each spring writes straight to the DOM,
+    // so tracking the pointer never triggers a render.
+    const { x: startX, y: startY } = lastPosRef.current
+    const dotX = createSpringValue(startX, cursorDotSpring)
+    const dotY = createSpringValue(startY, cursorDotSpring)
+    const dotScale = createSpringValue(1, cursorReleaseSpring)
+    const ringX = createSpringValue(startX, cursorRingSpring)
+    const ringY = createSpringValue(startY, cursorRingSpring)
+    const ringScale = createSpringValue(1, cursorReleaseSpring)
+    const ringSize = createSpringValue(
+      getCursorRingSize(stateRef.current),
+      cursorRingSizeSpring,
+    )
+
+    const writeDot = () => {
+      dot.style.transform = `translate3d(${dotX.get()}px, ${dotY.get()}px, 0) scale(${dotScale.get()})`
+    }
+
+    const writeRing = () => {
+      ring.style.transform = `translate3d(${ringX.get()}px, ${ringY.get()}px, 0) scale(${ringScale.get()})`
+    }
+
+    const writeRingSize = () => {
+      const size = ringSize.get()
+      ring.style.width = `${size}px`
+      ring.style.height = `${size}px`
+      ring.style.marginLeft = `${-size / 2}px`
+      ring.style.marginTop = `${-size / 2}px`
+    }
+
+    for (const spring of [dotX, dotY, dotScale]) spring.subscribe(writeDot)
+    for (const spring of [ringX, ringY, ringScale]) spring.subscribe(writeRing)
+    ringSize.subscribe(writeRingSize)
+
+    writeDot()
+    writeRing()
+    writeRingSize()
+
+    function setCursorState(next: CursorState) {
+      if (next !== stateRef.current) {
+        stateRef.current = next
+        ringSize.set(getCursorRingSize(next))
+        setHoverState(next)
+      }
+    }
+
+    function updateStateFromPoint(clientX: number, clientY: number) {
+      const element = document.elementFromPoint(clientX, clientY)
+
+      if (!(element instanceof Element)) {
+        return
+      }
+
+      setCursorState(detectCursorState(element))
+    }
 
     const scheduleScrollSync = () => {
       if (scrollRaf) {
@@ -141,8 +174,6 @@ export function useCustomCursor() {
       // cursor doesn't spring in from the top-left corner.
       if (!hasJumpedToMouseRef.current) {
         hasJumpedToMouseRef.current = true
-        mouseX.jump(clientX)
-        mouseY.jump(clientY)
         dotX.jump(clientX)
         dotY.jump(clientY)
         ringX.jump(clientX)
@@ -152,8 +183,10 @@ export function useCustomCursor() {
         // frame paints with the correct ring size / color.
         updateStateFromPoint(clientX, clientY)
       } else {
-        mouseX.set(clientX)
-        mouseY.set(clientY)
+        dotX.set(clientX)
+        dotY.set(clientY)
+        ringX.set(clientX)
+        ringY.set(clientY)
       }
 
       if (!visibleRef.current) {
@@ -189,7 +222,7 @@ export function useCustomCursor() {
 
       setRipples((prev) => [...prev, ripple])
 
-      // Timer-based cleanup — doesn't rely on `onAnimationComplete` firing
+      // Timer-based cleanup — doesn't rely on a tween's `onComplete` firing
       // (which can be missed if a parent unmounts or if a rapid second click
       // replaces the element before the callback lands).
       const timer = window.setTimeout(() => {
@@ -201,14 +234,14 @@ export function useCustomCursor() {
     }
 
     function handleMouseDown(event: MouseEvent) {
-      animate(dotScale, 0.7, cursorPressSpring)
-      animate(ringScale, 0.86, cursorPressSpring)
+      dotScale.set(0.7, cursorPressSpring)
+      ringScale.set(0.86, cursorPressSpring)
       spawnRipple(event)
     }
 
     function handleMouseUp() {
-      animate(dotScale, 1, cursorReleaseSpring)
-      animate(ringScale, 1, cursorReleaseSpring)
+      dotScale.set(1, cursorReleaseSpring)
+      ringScale.set(1, cursorReleaseSpring)
     }
 
     function hideCursor() {
@@ -253,36 +286,31 @@ export function useCustomCursor() {
       }
       rippleTimers.clear()
 
+      for (const spring of [
+        dotX,
+        dotY,
+        dotScale,
+        ringX,
+        ringY,
+        ringScale,
+        ringSize,
+      ]) {
+        spring.destroy()
+      }
+
       document.documentElement.classList.remove('custom-cursor-active')
     }
-  }, [
-    dotScale,
-    dotX,
-    dotY,
-    mouseX,
-    mouseY,
-    reducedMotion,
-    ringScale,
-    ringX,
-    ringY,
-    setCursorState,
-    updateStateFromPoint,
-  ])
+  }, [reducedMotion])
 
   const textMode = hoverState === 'text'
 
   return {
     dotHidden: hoverState === 'link' || textMode,
-    dotScale,
-    dotX,
-    dotY,
+    dotRef,
     hoverState,
     reducedMotion,
     ringHidden: textMode,
-    ringScale,
-    ringSize: getCursorRingSize(hoverState),
-    ringX,
-    ringY,
+    ringRef,
     ripples,
     visible,
   }

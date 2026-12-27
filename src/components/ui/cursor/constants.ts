@@ -1,3 +1,6 @@
+import { cubicBezier } from '@/lib/cubic-bezier'
+import type { SpringConfig } from '@/lib/spring'
+
 export type CursorState = 'default' | 'link' | 'project' | 'text'
 
 export const DOT_SIZE = 6
@@ -8,41 +11,48 @@ export const cursorDotSpring = {
   stiffness: 560,
   damping: 36,
   mass: 0.4,
-} as const
+} as const satisfies SpringConfig
 
 /** Loose enough to lag and breathe, tight enough not to feel draggy. */
 export const cursorRingSpring = {
   stiffness: 220,
   damping: 28,
   mass: 0.65,
-} as const
+} as const satisfies SpringConfig
 
 /** Used for width/height transitions between cursor states. */
 export const cursorRingSizeSpring = {
-  type: 'spring' as const,
   stiffness: 360,
   damping: 28,
   mass: 0.45,
-}
+  restSpeed: 2,
+  restDelta: 0.5,
+} as const satisfies SpringConfig
 
 /** Snappy press-down curve (shrink). */
 export const cursorPressSpring = {
-  type: 'spring' as const,
   stiffness: 620,
   damping: 22,
   mass: 0.4,
-}
+  restDelta: 0.005,
+} as const satisfies SpringConfig
 
 /** Release curve — slightly under-damped so the ring "pops" back. */
 export const cursorReleaseSpring = {
-  type: 'spring' as const,
   stiffness: 360,
   damping: 16,
   mass: 0.45,
-}
+  restDelta: 0.005,
+} as const satisfies SpringConfig
 
 /** Opacity fade in/out on visibility toggle. */
 export const CURSOR_FADE_MS = 160
+
+/** CSS `ease-out`, shared by the opacity fades and the ring recolor. */
+export const cursorFadeEase = cubicBezier(0, 0, 0.58, 1)
+
+/** Ring recolor between neutral and accent states. */
+export const CURSOR_RECOLOR_MS = 220
 
 /** Ripple lifetime (ms) — single-element animation on click. */
 export const CURSOR_RIPPLE_MS = 520
