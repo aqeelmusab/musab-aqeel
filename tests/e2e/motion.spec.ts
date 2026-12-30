@@ -185,6 +185,80 @@ test.describe('reveals', () => {
   })
 })
 
+test.describe('contact form replay', () => {
+  test('stays visible after it resets, then follows scroll again', async ({
+    page,
+  }) => {
+    await page.route('**/api/contact', (route) =>
+      route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({ success: true }),
+      }),
+    )
+    await gotoAndWaitForIntro(page, '/')
+
+    await page.locator('#contact-name').fill('Playwright Smoke')
+    await page.locator('#contact-email').fill('smoke@example.com')
+    await page.locator('#contact-project-type').selectOption('build')
+    await page.locator('#contact-budget').selectOption('15k_30k')
+    await page.locator('#contact-message').fill('End-to-end test message.')
+    await page.getByRole('button', { name: 'Send message' }).click()
+    await expect(page.locator('#contact form [role="status"]')).toContainText(
+      'Message received.',
+    )
+
+    // Leaves the last fields inside their scroll range, where the scrubbed
+    // reveal on its own would show them partly faded.
+    await page.locator('#contact-message').evaluate((el) => {
+      const top = el.getBoundingClientRect().top + window.scrollY
+      window.scrollTo(0, top - window.innerHeight * 0.88)
+    })
+
+    // Lowest opacity each block falls to once its replay has shown it in full.
+    const lowest = await page.evaluate(async () => {
+      const form = document.querySelector('#contact form')
+      while (document.querySelector('#contact form') === form) {
+        await new Promise(requestAnimationFrame)
+      }
+      const blocks = [
+        ...document.querySelectorAll('#contact form [data-reveal]'),
+      ]
+      const lows = blocks.map(() => Number.NaN)
+      const start = performance.now()
+      while (performance.now() - start < 3500) {
+        blocks.forEach((block, i) => {
+          const opacity = Number(getComputedStyle(block).opacity)
+          const low = lows[i] ?? Number.NaN
+          if (!Number.isNaN(low)) lows[i] = Math.min(low, opacity)
+          else if (opacity === 1) lows[i] = 1
+        })
+        await new Promise(requestAnimationFrame)
+      }
+      return lows
+    })
+    expect(lowest).toEqual([1, 1, 1, 1, 1])
+
+    // Scrolling on hands the block over to the scrub, without a flicker.
+    const block = page.locator('#contact form [data-reveal]').nth(3)
+    const lowestInHandoff = await block.evaluate(async (el) => {
+      const top = el.getBoundingClientRect().top + window.scrollY
+      window.scrollTo(0, top - window.innerHeight * 0.5)
+      let low = 1
+      const start = performance.now()
+      while (performance.now() - start < 1200) {
+        await new Promise(requestAnimationFrame)
+        low = Math.min(low, Number(getComputedStyle(el).opacity))
+      }
+      return low
+    })
+    expect(lowestInHandoff).toBe(1)
+
+    await page.evaluate(() => window.scrollTo(0, 0))
+    await expect(block).toHaveCSS('opacity', '0')
+  })
+})
+
 test.describe('marquee', () => {
   const rowsOf = (page: Page) => page.locator('[data-marquee-row]')
 

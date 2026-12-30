@@ -1,6 +1,7 @@
 'use client'
 
 import { gsap } from 'gsap'
+import { ScrollTrigger } from 'gsap/ScrollTrigger'
 import { type ReactNode, useLayoutEffect, useRef } from 'react'
 
 import DustFilterSvg from '@/components/ui/reveal/DustFilterSvg'
@@ -12,7 +13,9 @@ import {
   scheduleScrollTriggerRefresh,
   useTextAnimationBase,
 } from '@/components/ui/reveal/text-animation'
-import { dust } from '@/lib/motion'
+import { dust, scroll } from '@/lib/motion'
+
+gsap.registerPlugin(ScrollTrigger)
 
 const HIDDEN_STATE = { opacity: 0, y: 32 } as const
 const VISIBLE_STATE = { opacity: 1, y: 0 } as const
@@ -125,6 +128,7 @@ export default function RevealText({
       gsap.set(el, HIDDEN_STATE)
 
       let canceled = false
+      let handoff: ScrollTrigger | null = null
       let raf1 = 0
       let raf2 = 0
 
@@ -144,8 +148,17 @@ export default function RevealText({
             if (canceled) return
             // Hand back to the scroll-synced reveal so the block keeps
             // animating on scroll. Done only after the isolated one-shot so the
-            // two never run against each other (the source of the glitching).
-            armScrollReveal(false)
+            // two never run against each other (the source of the glitching),
+            // and only where the scrub also shows the block in full. Any
+            // earlier and it would fade the block back out.
+            handoff = ScrollTrigger.create({
+              trigger: liveEl,
+              start: scroll.revealEnd,
+              onEnter: (self) => {
+                self.kill()
+                armScrollReveal(false)
+              },
+            })
           },
         })
         tl.fromTo(
@@ -179,7 +192,8 @@ export default function RevealText({
         cancelAnimationFrame(raf2)
         loadTlRef.current?.kill()
         loadTlRef.current = null
-        // Kills the scroll trigger handed off in onComplete (if it armed).
+        handoff?.kill()
+        // Kills the scroll-synced reveal, if the handoff got to arm it.
         cleanup()
       }
     }
