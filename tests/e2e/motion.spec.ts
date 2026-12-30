@@ -155,6 +155,267 @@ test.describe('custom cursor', () => {
   })
 })
 
+test.describe('reveals', () => {
+  test('drop the dust filter once finished and restore it in reverse', async ({
+    page,
+  }) => {
+    await gotoAndWaitForIntro(page, '/')
+    await page.mouse.move(5, 5)
+
+    // The hero heading reveals on load, the section heading on scroll.
+    await expect(page.locator('h1').first()).toHaveCSS('filter', 'none')
+
+    const heading = page.locator('#about h2')
+    const block = page.locator('#about [data-reveal]').first()
+    for (const target of [heading, block]) {
+      await expect(target).toHaveCSS('filter', /^url/)
+    }
+
+    await heading.evaluate((el) => {
+      window.scrollTo(0, el.getBoundingClientRect().top + scrollY - 200)
+    })
+    for (const target of [heading, block]) {
+      await expect(target).toHaveCSS('filter', 'none')
+    }
+
+    await page.evaluate(() => window.scrollTo(0, 0))
+    for (const target of [heading, block]) {
+      await expect(target).toHaveCSS('filter', /^url/)
+    }
+  })
+})
+
+test.describe('marquee', () => {
+  const rowsOf = (page: Page) => page.locator('[data-marquee-row]')
+
+  const offsetsOf = (page: Page) =>
+    rowsOf(page).evaluateAll((rows) =>
+      rows.map(
+        (row) =>
+          new DOMMatrix(
+            getComputedStyle(row.firstElementChild as Element).transform,
+          ).e,
+      ),
+    )
+
+  async function expectStill(page: Page) {
+    const before = await offsetsOf(page)
+    await page.waitForTimeout(300)
+    expect(await offsetsOf(page)).toEqual(before)
+  }
+
+  const pauseButtonOf = (page: Page) =>
+    page.getByRole('button', { name: 'Pause moving text' })
+
+  async function expectMoving(page: Page) {
+    const [left = 0, right = 0] = await offsetsOf(page)
+    await expect.poll(async () => (await offsetsOf(page))[0]).toBeLessThan(left)
+    await expect
+      .poll(async () => (await offsetsOf(page))[1])
+      .toBeGreaterThan(right)
+  }
+
+  async function expectStops(page: Page) {
+    await expect(() => expectStill(page)).toPass({ timeout: 5_000 })
+  }
+
+  for (const width of [390, 3840]) {
+    test(`fills a ${width}px screen and loops without a gap`, async ({
+      page,
+    }) => {
+      await page.setViewportSize({ width, height: 900 })
+      await gotoAndWaitForIntro(page, '/')
+      await rowsOf(page).first().scrollIntoViewIfNeeded()
+
+      await expectMoving(page)
+
+      const rows = await rowsOf(page).evaluateAll((elements) =>
+        elements.map((row) => {
+          const [first, clones] = row.firstElementChild?.children ?? []
+          const copies = [first, ...(clones?.children ?? [])].map((copy) =>
+            (copy as Element).getBoundingClientRect(),
+          )
+          return {
+            rowWidth: row.getBoundingClientRect().width,
+            copies: copies.map(({ left, width }) => ({ left, width })),
+          }
+        }),
+      )
+      for (const { rowWidth, copies } of rows) {
+        const period = copies[0]?.width ?? 0
+        expect((copies.length - 1) * period).toBeGreaterThanOrEqual(rowWidth)
+        copies.slice(1).forEach(({ left }, i) => {
+          expect(left - (copies[i]?.left ?? 0)).toBeCloseTo(period, 0)
+        })
+      }
+
+      // A filter around moving content re-renders on every frame.
+      await expect(
+        page.locator('[data-reveal]', { has: rowsOf(page) }),
+      ).toHaveCSS('filter', 'none')
+    })
+  }
+
+  test('pauses off screen and picks up again', async ({ page }) => {
+    await gotoAndWaitForIntro(page, '/')
+    await rowsOf(page).first().scrollIntoViewIfNeeded()
+    const [start = 0] = await offsetsOf(page)
+    await expect
+      .poll(async () => (await offsetsOf(page))[0])
+      .toBeLessThan(start)
+
+    await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight))
+    await expect(rowsOf(page).first()).not.toBeInViewport()
+    await page.waitForTimeout(300)
+    await expectStill(page)
+
+    const [paused = 0] = await offsetsOf(page)
+    await rowsOf(page).first().scrollIntoViewIfNeeded()
+    await expect
+      .poll(async () => (await offsetsOf(page))[0])
+      .toBeLessThan(paused)
+  })
+
+  test('stays still for reduced motion', async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: 'reduce' })
+    await gotoAndWaitForIntro(page, '/')
+    await rowsOf(page).first().scrollIntoViewIfNeeded()
+    await expectStill(page)
+    await expect(pauseButtonOf(page)).toHaveCount(0)
+  })
+
+  test('glides to a stop on hover and resumes on leave', async ({ page }) => {
+    await gotoAndWaitForIntro(page, '/')
+    const button = pauseButtonOf(page)
+    await button.scrollIntoViewIfNeeded()
+    await expectMoving(page)
+
+    await button.evaluate((el) => {
+      el.addEventListener('pointerenter', () => {
+        const track = document.querySelector('[data-marquee-row] > div')
+        const { e } = new DOMMatrix(
+          getComputedStyle(track as Element).transform,
+        )
+        Object.assign(window, { __hoveredAt: e })
+      })
+    })
+    await button.hover()
+    await expectStops(page)
+
+    // It coasted on after the pointer arrived instead of stopping dead.
+    const hoveredAt = await page.evaluate(
+      () => (window as unknown as { __hoveredAt: number }).__hoveredAt,
+    )
+    expect((await offsetsOf(page))[0]).toBeLessThan(hoveredAt - 2)
+
+    await page.mouse.move(0, 0)
+    await expectMoving(page)
+    await expect(button).toHaveAttribute('aria-pressed', 'false')
+  })
+
+  test('speeds up while scrolling, then settles', async ({ page }) => {
+    await gotoAndWaitForIntro(page, '/')
+    await page.mouse.move(5, 5)
+    await pauseButtonOf(page).evaluate((el) => {
+      window.scrollTo(0, el.getBoundingClientRect().top + scrollY - 500)
+    })
+
+    /** Average px/s of the first row over `ms`, measured inside the page. */
+    const speedOver = (ms: number) =>
+      page.evaluate(async (duration) => {
+        const track = document.querySelector('[data-marquee-row] > div')
+        const x = () =>
+          new DOMMatrix(getComputedStyle(track as Element).transform).e
+        const from = x()
+        const start = performance.now()
+        await new Promise((resolve) => setTimeout(resolve, duration))
+        return Math.abs(x() - from) / ((performance.now() - start) / 1000)
+      }, ms)
+
+    await page.waitForTimeout(1500)
+    const cruising = await speedOver(500)
+
+    const boosted = speedOver(500)
+    await page.mouse.wheel(0, 300)
+    expect(await boosted).toBeGreaterThan(cruising * 1.3)
+
+    await expect
+      .poll(() => speedOver(300), { timeout: 10_000 })
+      .toBeLessThan(cruising * 1.1)
+  })
+
+  test('stays paused by a click after the pointer leaves, even on scroll', async ({
+    page,
+  }) => {
+    await gotoAndWaitForIntro(page, '/')
+    const button = pauseButtonOf(page)
+    await button.evaluate((el) => {
+      window.scrollTo(0, el.getBoundingClientRect().top + scrollY - 500)
+    })
+    await button.click()
+    await page.mouse.move(5, 5)
+    await expectStops(page)
+
+    const before = await offsetsOf(page)
+    const top = await page.evaluate(() => window.scrollY)
+    await page.mouse.wheel(0, 200)
+    await expect
+      .poll(() => page.evaluate(() => window.scrollY))
+      .toBeGreaterThan(top + 100)
+    expect(await offsetsOf(page)).toEqual(before)
+  })
+
+  test('can be paused from the keyboard', async ({ page }) => {
+    await gotoAndWaitForIntro(page, '/')
+    const button = pauseButtonOf(page)
+    await button.focus()
+    await expectMoving(page)
+
+    await page.keyboard.press('Enter')
+    await expect(button).toHaveAttribute('aria-pressed', 'true')
+    await expectStops(page)
+
+    await page.keyboard.press('Space')
+    await expect(button).toHaveAttribute('aria-pressed', 'false')
+    await expectMoving(page)
+  })
+
+  test('cannot be dragged or selected', async ({ page }) => {
+    await gotoAndWaitForIntro(page, '/')
+    const button = pauseButtonOf(page)
+    await button.scrollIntoViewIfNeeded()
+    await button.hover()
+    await expectStops(page)
+    const before = await offsetsOf(page)
+
+    const box = await button.boundingBox()
+    if (!box) throw new Error('The marquee has no box')
+    const y = box.y + box.height / 2
+    await page.mouse.move(box.x + 300, y)
+    await page.mouse.down()
+    await page.mouse.move(box.x + 700, y, { steps: 5 })
+    expect(await offsetsOf(page)).toEqual(before)
+    expect(await page.evaluate(() => String(getSelection()))).toBe('')
+    await page.mouse.up()
+  })
+
+  test.describe('on touch', () => {
+    test.use({ viewport: { width: 390, height: 844 }, hasTouch: true })
+
+    test('pauses on tap and resumes on the next', async ({ page }) => {
+      await gotoAndWaitForIntro(page, '/')
+      const button = pauseButtonOf(page)
+      await button.scrollIntoViewIfNeeded()
+      await expectMoving(page)
+
+      await button.tap()
+      await expectStops(page)
+      await button.tap()
+      await expectMoving(page)
+    })
+  })
+})
+
 test.describe('mobile menu', () => {
   test.use({ viewport: { width: 390, height: 844 } })
 

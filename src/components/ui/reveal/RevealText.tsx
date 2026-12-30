@@ -5,6 +5,7 @@ import { type ReactNode, useLayoutEffect, useRef } from 'react'
 
 import DustFilterSvg from '@/components/ui/reveal/DustFilterSvg'
 import {
+  createDustTarget,
   createRevealScrollTrigger,
   getDustFilterStyle,
   getRevealScrollStart,
@@ -34,6 +35,11 @@ interface RevealTextProps {
    * `load` mode: delay in seconds before this block's fade-up begins (stagger).
    */
   delay?: number
+  /**
+   * Dust distortion during the reveal (default on). Turn it off around content
+   * that keeps moving: the filter would re-render on every frame.
+   */
+  distort?: boolean
 }
 
 export default function RevealText({
@@ -41,18 +47,20 @@ export default function RevealText({
   className = '',
   trigger = 'scroll',
   delay = 0,
+  distort = true,
 }: RevealTextProps) {
   const ref = useRef<HTMLDivElement>(null)
   const loadTlRef = useRef<gsap.core.Timeline | null>(null)
   const {
     cleanup,
     displacementRef,
-    dustActive,
+    dustActive: dustSupported,
     filterId,
     isReadyToAnimate,
     reducedMotion,
     scrollTriggerRef,
   } = useTextAnimationBase()
+  const dustActive = distort && dustSupported
 
   useLayoutEffect(() => {
     const el = ref.current
@@ -95,9 +103,9 @@ export default function RevealText({
           { ...VISIBLE_STATE, ease: 'none', duration: 1, immediateRender },
           0,
         ).fromTo(
-          fe,
-          { attr: { scale: dust.maxDisplacement } },
-          { attr: { scale: 0 }, ease: 'none', duration: 1, immediateRender },
+          createDustTarget(el, fe, filterId),
+          { scale: dust.maxDisplacement },
+          { scale: 0, ease: 'none', duration: 1, immediateRender },
           0,
         )
 
@@ -149,9 +157,9 @@ export default function RevealText({
 
         if (useDust) {
           tl.fromTo(
-            fe,
-            { attr: { scale: dust.maxDisplacement } },
-            { attr: { scale: 0 }, duration: 0.75, ease: 'power3.out' },
+            createDustTarget(liveEl, fe, filterId),
+            { scale: dust.maxDisplacement },
+            { scale: 0, duration: 0.75, ease: 'power3.out' },
             0,
           )
         }
@@ -190,6 +198,7 @@ export default function RevealText({
     cleanup,
     displacementRef,
     dustActive,
+    filterId,
     isReadyToAnimate,
     reducedMotion,
     scrollTriggerRef,

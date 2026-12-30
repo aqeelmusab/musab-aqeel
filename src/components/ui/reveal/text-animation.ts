@@ -35,6 +35,29 @@ export function scheduleScrollTriggerRefresh() {
   }
 }
 
+/**
+ * Tween target for the dust: animating `scale` drives the displacement and
+ * takes the filter off `el` at 0. Even at zero strength, a filter re-renders
+ * whenever something inside it repaints. It comes back if the scrub reverses.
+ */
+export function createDustTarget(
+  el: HTMLElement,
+  displacement: SVGFEDisplacementMapElement,
+  filterId: string,
+) {
+  let current = displacement.scale.baseVal
+  return {
+    get scale() {
+      return current
+    },
+    set scale(value: number) {
+      current = value
+      displacement.setAttribute('scale', String(value))
+      el.style.filter = value === 0 ? 'none' : `url(#${filterId})`
+    },
+  }
+}
+
 export function getDustFilterStyle(
   dustActive: boolean,
   filterId: string,

@@ -5,6 +5,7 @@ import { type CSSProperties, useLayoutEffect, useRef } from 'react'
 
 import DustFilterSvg from '@/components/ui/reveal/DustFilterSvg'
 import {
+  createDustTarget,
   createRevealScrollTrigger,
   getDustFilterStyle,
   getRevealScrollStart,
@@ -102,9 +103,9 @@ export default function SplitText({
         if (useDust) {
           const tl = gsap.timeline({ delay })
           tl.fromTo(
-            fe,
-            { attr: { scale: dust.maxDisplacement } },
-            { attr: { scale: 0 }, duration: 0.75, ease: 'power3.out' },
+            createDustTarget(liveContainer, fe, filterId),
+            { scale: dust.maxDisplacement },
+            { scale: 0, duration: 0.75, ease: 'power3.out' },
             0,
           ).to(
             liveWords,
@@ -163,10 +164,10 @@ export default function SplitText({
 
     if (useDust) {
       dustTweenRef.current = gsap.fromTo(
-        fe,
-        { attr: { scale: dust.maxDisplacement } },
+        createDustTarget(container, fe, filterId),
+        { scale: dust.maxDisplacement },
         {
-          attr: { scale: 0 },
+          scale: 0,
           ease: 'none',
           scrollTrigger: { ...st },
         },
@@ -188,6 +189,7 @@ export default function SplitText({
     cleanup,
     displacementRef,
     dustActive,
+    filterId,
     isReadyToAnimate,
     reducedMotion,
     scrollTriggerRef,

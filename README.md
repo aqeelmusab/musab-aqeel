@@ -6,11 +6,11 @@ Personal portfolio and case-study site. Next.js 16 App Router: the home and work
 
 - **Next.js 16.4** App Router, Turbopack build, React 19.3
 - **TypeScript 7** strict mode, `@/` path alias to `src/`
-- **GSAP** (with `@gsap/react`, ScrollTrigger and Flip) for every animation: reveals, intro choreography, mobile menu clip-path, project cover morphs, and the ticker behind the in-house springs that drive the cursor and magnetic buttons
+- **GSAP** (with `@gsap/react`, ScrollTrigger and Flip) for every animation: reveals, intro choreography, mobile menu clip-path, the capabilities marquee, project cover morphs, and the ticker behind the in-house springs that drive the cursor and magnetic buttons
 - **Lenis** smooth wheel scroll on desktop (native touch on mobile)
 - **Tailwind CSS 4** plus a small hand-written layer in `src/app/globals.css`
 - **Vitest 5.1** for unit and route specs under `tests/` (layout mirrors `src/` where helpful)
-- **Playwright 1.65** for end-to-end Chromium specs under `tests/e2e/`, including contact-form success and failure smoke tests and motion checks (intro, cursor, mobile menu, cover morphs)
+- **Playwright 1.65** for end-to-end Chromium specs under `tests/e2e/`, including contact-form success and failure smoke tests and motion checks (intro, cursor, marquee, mobile menu, cover morphs)
 - **Proxy** (Next 16's renamed middleware): sets CSP on matched requests. Script-src skips nonces so static routes still hydrate; the comment at the top of `src/proxy.ts` explains the tradeoff.
 - **CI** installs dependencies and Chromium with a frozen lockfile, runs the full verify pipeline, and uploads the Playwright report on failure
 - **Pre-push** checks that `pnpm-lock.yaml` still matches `package.json`
@@ -135,7 +135,9 @@ pnpm-workspace.yaml       pnpm install-script approvals and dependency security 
 
 - **Custom cursor** (`src/components/ui/cursor/`): dot + ring follower on closed-form springs (`src/lib/spring.ts`) written straight to the DOM, `mix-blend-difference`, state from `data-cursor` and DOM walks. Click ripples use captured coords and fixed size/color; timers clean them up.
 
-- **Text reveal** (`src/components/ui/reveal/`): `SplitText` word slides, `RevealText` fade/slide, shared scroll wiring in `text-animation.ts`. Optional `DustFilterSvg` distortion turns off on coarse pointers to spare mobile GPUs.
+- **Text reveal** (`src/components/ui/reveal/`): `SplitText` word slides, `RevealText` fade/slide, shared scroll wiring in `text-animation.ts`. Optional `DustFilterSvg` distortion turns off on coarse pointers to spare mobile GPUs, and the filter comes off each block once its reveal finishes (`createDustTarget`).
+
+- **Marquee** (`src/components/sections/Marquee.tsx`): each row is one looping GSAP tween that moves by exactly one copy of its items. Clones are added to fill the row at any width, the loop pauses off screen, and it stays still for reduced motion. Hovering glides both rows to a stop; tapping, clicking or pressing Enter/Space on the button that covers them holds the pause until it is pressed again. Screen readers get the items as a plain list. Its `RevealText` opts out of the dust filter (`distort={false}`), which would otherwise re-render on every frame of the reveal. Scrolling briefly speeds the rows up (`ScrollTrigger` velocity, capped), but never moves a paused one.
 
 - **Project cover morphs** (`src/lib/project-cover-flip.ts`, `src/components/work/useProjectCoverFlip.ts`): covers are measured before the old route unmounts (card click, Back button, browser Back/Forward), then the new route's cover is resized from that box with GSAP Flip. Skipped when either end is off screen or the visitor prefers reduced motion.
 - **Smooth scroll** (`src/lib/contexts/SmoothScroll.tsx`, `src/lib/smooth-scroll-helpers.ts`): Lenis on desktop wheel, native touch (`syncTouch: false`). `src/lib/scroll-navigation.ts` defaults programmatic scrolls to a bouncy `scrollEaseOut`. Nested scroll areas opt out with `data-lenis-prevent`.
