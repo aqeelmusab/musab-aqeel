@@ -4,13 +4,13 @@ Personal portfolio and case-study site. Next.js 16 App Router: the home and work
 
 ## Stack
 
-- **Next.js 16.4** App Router, Turbopack build, React 19.3
+- **Next.js 16.5** App Router, Turbopack build, React 19.3
 - **TypeScript 7** strict mode, `@/` path alias to `src/`
 - **GSAP** (with `@gsap/react`, ScrollTrigger and Flip) for every animation: reveals, intro choreography, mobile menu clip-path, the capabilities marquee, project cover morphs, and the ticker behind the in-house springs that drive the cursor and magnetic buttons
 - **Lenis** smooth wheel scroll on desktop (native touch on mobile)
 - **Tailwind CSS 4** plus a small hand-written layer in `src/app/globals.css`
 - **Vitest 5.1** for unit and route specs under `tests/` (layout mirrors `src/` where helpful)
-- **Playwright 1.65** for end-to-end Chromium specs under `tests/e2e/`, including contact-form success and failure smoke tests and motion checks (intro, cursor, marquee, mobile menu, cover morphs)
+- **Playwright 1.66** for end-to-end Chromium specs under `tests/e2e/`, including contact-form success and failure smoke tests and motion checks (intro, cursor, text reveals, marquee, mobile menu, cover morphs)
 - **Proxy** (Next 16's renamed middleware): sets CSP on matched requests. Script-src skips nonces so static routes still hydrate; the comment at the top of `src/proxy.ts` explains the tradeoff.
 - **CI** installs dependencies and Chromium with a frozen lockfile, runs the full verify pipeline, and uploads the Playwright report on failure
 - **Pre-push** checks that `pnpm-lock.yaml` still matches `package.json`
@@ -20,7 +20,7 @@ Personal portfolio and case-study site. Next.js 16 App Router: the home and work
 ### Requirements
 
 - **Node.js 26.x** for local development, deployment, and CI (`package.json#engines`, `.nvmrc`, `.node-version`).
-- **pnpm 12.25.1**, exactly pinned in `packageManager` and enforced with [Corepack](https://nodejs.org/api/corepack.html)
+- **pnpm 12.31.0**, exactly pinned in `packageManager` and enforced with [Corepack](https://nodejs.org/api/corepack.html)
 
 Pinning pnpm stops “works on my machine” lockfile churn from different package managers resolving deps differently. Enable Corepack once per machine; after that `pnpm` in this repo uses that pin.
 
@@ -140,6 +140,7 @@ pnpm-workspace.yaml       pnpm install-script approvals and dependency security 
 - **Marquee** (`src/components/sections/Marquee.tsx`): each row is one looping GSAP tween that moves by exactly one copy of its items. Clones are added to fill the row at any width, the loop pauses off screen, and it stays still for reduced motion. Hovering glides both rows to a stop; tapping, clicking or pressing Enter/Space on the button that covers them holds the pause until it is pressed again. Screen readers get the items as a plain list. Its `RevealText` opts out of the dust filter (`distort={false}`), which would otherwise re-render on every frame of the reveal. Scrolling briefly speeds the rows up (`ScrollTrigger` velocity, capped), but never moves a paused one.
 
 - **Project cover morphs** (`src/lib/project-cover-flip.ts`, `src/components/work/useProjectCoverFlip.ts`): covers are measured before the old route unmounts (card click, Back button, browser Back/Forward), then the new route's cover is resized from that box with GSAP Flip. Skipped when either end is off screen or the visitor prefers reduced motion.
+
 - **Smooth scroll** (`src/lib/contexts/SmoothScroll.tsx`, `src/lib/smooth-scroll-helpers.ts`): Lenis on desktop wheel, native touch (`syncTouch: false`). `src/lib/scroll-navigation.ts` defaults programmatic scrolls to a bouncy `scrollEaseOut`. Nested scroll areas opt out with `data-lenis-prevent`.
 
 - **Contact** (`src/lib/contact/`): honeypot, timing guard, Upstash-backed rate limit when configured (in-memory fallback otherwise), strict validation, and a 32 KB streaming request-body limit, then webhook delivery. The webhook auto-targets Discord, Slack, or a generic JSON consumer based on the URL, shaping each payload and respecting per-provider length limits. `submitContactRequest` applies a 15-second client timeout and maps API failures to typed, display-ready results. `tests/lib/contact/contact.test.ts` exercises the route end to end, `tests/lib/contact/submit.test.ts` covers client submission, and `tests/e2e/contact.spec.ts` covers the rendered form.

@@ -1,10 +1,10 @@
-# Single-package repo: no `packages:` globs. pnpm 11 stores `allowBuilds` here for
+# Single-package repo: no `packages:` globs. pnpm stores `allowBuilds` here for
 # dependency install-script approval (strictDepBuilds), not because this is a monorepo.
 allowBuilds:
   sharp: true
   unrs-resolver: true
 
-# Disabled: exact pins + frozen lockfile in CI/Vercel are the real gate. pnpm 11's
+# Disabled: exact pins + frozen lockfile in CI/Vercel are the real gate. pnpm's
 # default (24h) blocked preview/Dependabot installs for freshly published packages.
 minimumReleaseAge: 0
 
@@ -18,4 +18,4 @@ overrides:
   # vite >=8.0.16 fixes GHSA-6qmx-6pjm-2p66 (high) and GHSA-4w4q-4g67-8f4w (medium).
   tmp: ">=0.2.7"
   uuid: ">=11.1.1"
-  vite: "8.4.1"
+  vite: "8.4.6"

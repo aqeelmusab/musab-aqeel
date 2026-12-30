@@ -41,7 +41,7 @@ updates:
         patterns:
           - "*"
     ignore:
-      # Project targets Node 24; hold @types/node on the 24 major.
+      # Project targets Node 26; hold @types/node on the 26 major.
       - dependency-name: "@types/node"
         update-types:
           - version-update:semver-major

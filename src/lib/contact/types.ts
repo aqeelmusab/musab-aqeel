@@ -45,8 +45,7 @@ export interface ContactApiErrorResponse {
 }
 
 export type ContactApiResponse =
-  | ContactApiSuccessResponse
-  | ContactApiErrorResponse
+  ContactApiSuccessResponse | ContactApiErrorResponse
 
 export type ContactWebhookTarget = 'discord' | 'slack' | 'generic'
 
