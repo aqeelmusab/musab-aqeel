@@ -10,6 +10,8 @@ interface LogoFrame {
   /** Something is painted: the mark is shown and a piece is in its window. */
   visible: boolean
   finished: boolean
+  /** How many of the seven pieces are in place. */
+  piecesHome: number
   path: string
 }
 
@@ -36,6 +38,12 @@ async function recordLogo(page: Page) {
           introGone: getComputedStyle(intro).visibility === 'hidden',
           visible: getComputedStyle(mark).visibility === 'visible',
           finished: getComputedStyle(solid).opacity === '1',
+          piecesHome: [
+            ...document.querySelectorAll<SVGGElement>('[data-logo-piece]'),
+          ].filter((piece) => {
+            const matrix = piece.transform.baseVal.consolidate()?.matrix
+            return !matrix || Math.hypot(matrix.e, matrix.f) < 5
+          }).length,
           path: location.pathname,
         })
       }
@@ -54,6 +62,15 @@ async function waitUntilFinished(page: Page) {
   await page.evaluate(
     () => new Promise((done) => requestAnimationFrame(() => setTimeout(done))),
   )
+}
+
+/** The pieces must be seen leaving one by one before the build starts over. */
+function expectVisibleRewind(frames: LogoFrame[]) {
+  const counts = frames.map((frame) => frame.piecesHome)
+  const leaving = counts.slice(0, counts.indexOf(0))
+  expect(counts).toContain(0)
+  expect(new Set(leaving).size).toBeGreaterThanOrEqual(5)
+  expect(leaving).toEqual([...leaving].sort((a, b) => b - a))
 }
 
 test('stays hidden until the intro has left, then builds', async ({ page }) => {
@@ -82,14 +99,16 @@ test('replays on hover and ignores retriggers mid-run', async ({ page }) => {
     const box = el.getBoundingClientRect()
     return { x: box.x + box.width / 2, y: box.y + box.height / 2 }
   })
-  const seen: boolean[] = []
+  const seen: LogoFrame[] = []
   await expect(async () => {
     await page.mouse.move(x, y)
     await page.mouse.move(600, 500)
-    seen.push(...(await takeFrames(page)).map((frame) => frame.finished))
-    expect(seen.lastIndexOf(true)).toBeGreaterThan(seen.indexOf(false))
-    expect(seen).toContain(false)
+    seen.push(...(await takeFrames(page)))
+    const finished = seen.map((frame) => frame.finished)
+    expect(finished).toContain(false)
+    expect(finished.lastIndexOf(true)).toBeGreaterThan(finished.indexOf(false))
   }).toPass({ intervals: [100], timeout: 10_000 })
+  expectVisibleRewind(seen)
 })
 
 test.describe('on touch', () => {
@@ -111,7 +130,9 @@ test.describe('on touch', () => {
     await expect(page).toHaveURL('/')
     await waitUntilFinished(page)
 
-    const arrived = (await takeFrames(page)).filter(({ path }) => path === '/')
+    const frames = await takeFrames(page)
+    expectVisibleRewind(frames)
+    const arrived = frames.filter(({ path }) => path === '/')
     expect(arrived.filter((frame) => !frame.finished).length).toBeGreaterThan(5)
     expect(arrived.at(-1)?.finished).toBe(true)
   })

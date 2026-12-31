@@ -16,7 +16,6 @@ import {
 import { getBackdropLuminance } from '@/lib/backdrop-luminance'
 import { useIntro } from '@/lib/contexts/IntroContext'
 import { usePrefersReducedMotion } from '@/lib/hooks/usePrefersReducedMotion'
-import { playOnNextTick } from '@/lib/play-on-next-tick'
 
 const MARK_PATH =
   'M288 446H368L475 722L585 446H659.5V779H665L801 446H874L1018 811H956L920 719H750L713 811H602V534L496 811H450L344 534V811H288ZM835 505L768 671H902Z'
@@ -44,6 +43,14 @@ const PIECES = [
   { points: '764,671 905,671 922,719 744,719', x: -190, y: 0 },
 ] as const
 
+/**
+ * Rewinding starts here rather than at the end: past this point everything has
+ * visually settled, so the logo would sit still before reacting.
+ */
+const REWIND_FROM = 0.85
+const REWIND_DURATION = 0.55
+const MAX_FRAME_STEP = 0.05
+
 const BACKDROP_SAMPLE_INTERVAL = 0.1
 const INK_DURATION = 0.3
 /**
@@ -63,6 +70,30 @@ function canHover(pointerType: string) {
   return pointerType !== 'touch' && window.matchMedia('(hover: hover)').matches
 }
 
+/**
+ * Plays the build, optionally rewinding first. Returns a function that stops it.
+ *
+ * Each frame advances by a capped step, so when a route change blocks the main
+ * thread the logo pauses and carries on instead of skipping ahead.
+ */
+function runTimeline(timeline: gsap.core.Timeline, rewindFirst: boolean) {
+  const end = timeline.duration()
+  let time = rewindFirst ? REWIND_FROM : 0
+  let speed = rewindFirst ? -REWIND_FROM / REWIND_DURATION : 1
+  timeline.time(time)
+
+  const tick = (_time: number, delta: number) => {
+    const step = Math.min(delta / 1000, MAX_FRAME_STEP) * speed
+    time = gsap.utils.clamp(0, end, time + step)
+    timeline.time(time)
+    if (time === 0) speed = 1
+    else if (time === end) gsap.ticker.remove(tick)
+  }
+  gsap.ticker.add(tick)
+
+  return () => gsap.ticker.remove(tick)
+}
+
 interface LogoProps {
   onClick?: (e: MouseEvent) => void
 }
@@ -73,7 +104,7 @@ export default function Logo({ onClick: externalOnClick }: LogoProps) {
   const svgRef = useRef<SVGSVGElement>(null)
   const markRef = useRef<SVGGElement>(null)
   const timelineRef = useRef<gsap.core.Timeline | null>(null)
-  const rewindRef = useRef<gsap.core.Tween | null>(null)
+  const stopRef = useRef<(() => void) | null>(null)
   const pointerTypeRef = useRef('')
   const { isReadyToAnimate } = useIntro()
   const reducedMotion = usePrefersReducedMotion()
@@ -103,23 +134,12 @@ export default function Logo({ onClick: externalOnClick }: LogoProps) {
           { skewX: 0, scaleX: 1, duration: 1.3, ease: 'elastic.out(1,.45)' },
           0,
         )
-        .to(
-          mark,
-          { scaleY: 0.8, scaleX: 1.08, duration: 0.12, ease: 'power2.in' },
-          0.82,
-        )
-        .to(
-          mark,
-          { scaleY: 1, scaleX: 1, duration: 0.6, ease: 'elastic.out(1.2,.4)' },
-          0.94,
-        )
-        .set('[data-logo-solid]', { opacity: 1 }, 1.55)
-        .set('[data-logo-pieces]', { opacity: 0 }, 1.55)
+        .set('[data-logo-solid]', { opacity: 1 })
+        .set('[data-logo-pieces]', { opacity: 0 }, '<')
       timelineRef.current = timeline
 
       return () => {
-        rewindRef.current?.kill()
-        rewindRef.current = null
+        stopRef.current?.()
         timelineRef.current = null
       }
     },
@@ -136,13 +156,12 @@ export default function Logo({ onClick: externalOnClick }: LogoProps) {
     mark.style.visibility = 'visible'
 
     if (reducedMotion) {
-      rewindRef.current?.kill()
-      rewindRef.current = null
-      timeline.progress(1).pause()
-      return
+      stopRef.current?.()
+      timeline.progress(1)
+    } else if (timeline.progress() < 1) {
+      stopRef.current?.()
+      stopRef.current = runTimeline(timeline, false)
     }
-
-    if (timeline.progress() < 1) return playOnNextTick(timeline)
   }, [isReadyToAnimate, reducedMotion])
 
   // Sampled on a timer rather than on scroll: the backdrop also changes with
@@ -185,23 +204,9 @@ export default function Logo({ onClick: externalOnClick }: LogoProps) {
 
   const replay = useCallback(() => {
     const timeline = timelineRef.current
-    if (
-      !timeline ||
-      reducedMotion ||
-      rewindRef.current ||
-      timeline.progress() < 1
-    ) {
-      return
-    }
-
-    rewindRef.current = timeline.tweenTo(0, {
-      duration: 0.55,
-      ease: 'power3.in',
-      onComplete: () => {
-        rewindRef.current = null
-        timeline.restart()
-      },
-    })
+    // Anything short of the end is still running, or waiting for the intro.
+    if (!timeline || reducedMotion || timeline.progress() < 1) return
+    stopRef.current = runTimeline(timeline, true)
   }, [reducedMotion])
 
   const handlePointerEnter = useCallback(
