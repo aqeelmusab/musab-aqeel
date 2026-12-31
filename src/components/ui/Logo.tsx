@@ -251,15 +251,15 @@ export default function Logo({ onClick: externalOnClick }: LogoProps) {
       }}
       onPointerEnter={handlePointerEnter}
       aria-label="Musab Aqeel - Home"
-      className="relative shrink-0 [-webkit-tap-highlight-color:transparent] before:absolute before:-inset-2.5"
+      className="relative shrink-0 [-webkit-tap-highlight-color:transparent] before:absolute before:-inset-x-3.5 before:-inset-y-3.25"
     >
       <svg
         ref={svgRef}
-        viewBox="251.5 409.5 803 438"
+        viewBox="288 446 730 365"
         xmlns="http://www.w3.org/2000/svg"
-        width={44}
-        height={24}
-        className="overflow-visible"
+        width={36}
+        height={18}
+        className="h-auto overflow-visible lg:w-10"
         style={svgStyle}
         fill="currentColor"
         aria-hidden="true"

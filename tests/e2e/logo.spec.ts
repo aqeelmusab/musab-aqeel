@@ -195,6 +195,32 @@ test.describe('color', () => {
 test.describe('reduced motion', () => {
   test.use({ contextOptions: { reducedMotion: 'reduce' } })
 
+  test('mirrors the hamburger inset and grows with desktop navigation', async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 390, height: 844 })
+    await gotoAndWaitForIntro(page, '/')
+    const inset = await page
+      .getByRole('button', { name: 'Open menu' })
+      .evaluate((el) => window.innerWidth - el.getBoundingClientRect().right)
+    const mark = page.locator('[data-logo-solid]')
+    expect(await mark.boundingBox()).toMatchObject({
+      x: inset,
+      width: 36,
+      height: 18,
+    })
+
+    await page.setViewportSize({ width: 1024, height: 844 })
+    const left = await page
+      .locator(LOGO)
+      .evaluate((el) => el.getBoundingClientRect().left)
+    expect(await mark.boundingBox()).toMatchObject({
+      x: left,
+      width: 40,
+      height: 20,
+    })
+  })
+
   test('is finished from the start and never moves', async ({ page }) => {
     await recordLogo(page)
     await gotoAndWaitForIntro(page, '/')
