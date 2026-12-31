@@ -141,12 +141,6 @@ export default function Logo({ onClick: externalOnClick }: LogoProps) {
           )
         })
       timeline
-        .fromTo(
-          mark,
-          { skewX: -24, scaleX: 0.72, svgOrigin: '653 811' },
-          { skewX: 0, scaleX: 1, duration: 1.3, ease: 'elastic.out(1,.45)' },
-          0,
-        )
         .set('[data-logo-solid]', { opacity: 1 })
         .set('[data-logo-pieces]', { opacity: 0 }, '<')
       timelineRef.current = timeline
