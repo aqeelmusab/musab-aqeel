@@ -207,7 +207,7 @@ test.describe('reduced motion', () => {
     expect(await mark.boundingBox()).toMatchObject({
       x: inset,
       width: 36,
-      height: 18,
+      height: 16,
     })
 
     await page.setViewportSize({ width: 1024, height: 844 })
@@ -217,7 +217,7 @@ test.describe('reduced motion', () => {
     expect(await mark.boundingBox()).toMatchObject({
       x: left,
       width: 40,
-      height: 20,
+      height: 18,
     })
   })
 
