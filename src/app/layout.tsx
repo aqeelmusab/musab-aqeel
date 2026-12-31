@@ -183,11 +183,11 @@ export default function RootLayout({
           {serializeJsonLd(websiteJsonLd)}
         </script>
         {/* No-JS fallback: the reveal-on-scroll system, the intro screen, the
-          MainWrapper offset, and the hero / case-study fades all rely on
-          client-side JS to make content visible. Without JS, surface
+          MainWrapper offset, the logo, and the hero / case-study fades all rely
+          on client-side JS to make content visible. Without JS, surface
           everything and hide the intro. */}
         <noscript>
-          <style>{`[data-reveal],[data-main-wrapper],[data-hero-fade],[data-case-fade]{opacity:1!important;transform:none!important}.intro{display:none!important}`}</style>
+          <style>{`[data-reveal],[data-main-wrapper],[data-hero-fade],[data-case-fade]{opacity:1!important;transform:none!important}[data-logo-mark]{visibility:visible!important}[data-logo-solid]{opacity:1!important}.intro{display:none!important}`}</style>
         </noscript>
       </head>
       <body>

@@ -10,7 +10,7 @@ Personal portfolio and case-study site. Next.js 16 App Router: the home and work
 - **Lenis** smooth wheel scroll on desktop (native touch on mobile)
 - **Tailwind CSS 4** plus a small hand-written layer in `src/app/globals.css`
 - **Vitest 5.1** for unit and route specs under `tests/` (layout mirrors `src/` where helpful)
-- **Playwright 1.66** for end-to-end Chromium specs under `tests/e2e/`, including contact-form success and failure smoke tests and motion checks (intro, cursor, text reveals, marquee, mobile menu, cover morphs)
+- **Playwright 1.66** for end-to-end Chromium specs under `tests/e2e/`, including contact-form success and failure smoke tests and motion checks (intro, logo, cursor, text reveals, marquee, mobile menu, cover morphs)
 - **Proxy** (Next 16's renamed middleware): sets CSP on matched requests. Script-src skips nonces so static routes still hydrate; the comment at the top of `src/proxy.ts` explains the tradeoff.
 - **CI** installs dependencies and Chromium with a frozen lockfile, runs the full verify pipeline, and uploads the Playwright report on failure
 - **Pre-push** checks that `pnpm-lock.yaml` still matches `package.json`
@@ -132,6 +132,7 @@ pnpm-workspace.yaml       pnpm install-script approvals and dependency security 
 ## Notable systems
 
 - **Intro** (`src/components/ui/intro/Intro.tsx`, `src/lib/contexts/IntroContext.tsx`): ~3s splash on first load. Role words morph (Developer / Architect / Operator) through an SVG alpha filter mounted at the body (`IntroFilterDefs`) so Safari behaves. Counter animates in with per-character stagger. Exit moves the panel with `yPercent: -105` and lifts the wrapper in parallel; no clip-path, fewer browser headaches.
+- **Logo** (`src/components/ui/Logo.tsx`, `src/lib/backdrop-luminance.ts`): the MA mark builds from seven clipped pieces once the intro has fully left, and replays on hover or tap. It turns black over light backdrops by repainting what sits behind it onto a tiny canvas. The sampler sees background colors, gradients and same-origin `<img>` pixels, but not `background-image: url()`, video, pseudo-elements or `pointer-events: none` layers.
 
 - **Custom cursor** (`src/components/ui/cursor/`): dot + ring follower on closed-form springs (`src/lib/spring.ts`) written straight to the DOM, `mix-blend-difference`, state from `data-cursor` and DOM walks. Click ripples use captured coords and fixed size/color; timers clean them up.
 

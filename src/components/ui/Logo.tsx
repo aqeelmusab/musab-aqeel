@@ -1,145 +1,221 @@
 'use client'
 
+import { useGSAP } from '@gsap/react'
 import { gsap } from 'gsap'
 import Link from 'next/link'
 import { usePathname } from 'next/navigation'
-import { type MouseEvent, useCallback, useEffect, useRef } from 'react'
-import { usePrefersReducedMotion } from '@/lib/hooks/usePrefersReducedMotion'
 import {
-  logoFinalState,
-  logoGlitchState1,
-  logoGlitchState2,
-  logoGlitchState3,
-} from '@/lib/logo-paths'
+  type CSSProperties,
+  type MouseEvent,
+  type PointerEvent,
+  useCallback,
+  useId,
+  useLayoutEffect,
+  useRef,
+} from 'react'
+import { getBackdropLuminance } from '@/lib/backdrop-luminance'
+import { useIntro } from '@/lib/contexts/IntroContext'
+import { usePrefersReducedMotion } from '@/lib/hooks/usePrefersReducedMotion'
+import { playOnNextTick } from '@/lib/play-on-next-tick'
+
+const MARK_PATH =
+  'M288 446H368L475 722L585 446H659.5V779H665L801 446H874L1018 811H956L920 719H750L713 811H602V534L496 811H450L344 534V811H288ZM835 505L768 671H902Z'
+
+/** Each stroke's clip window, and the distance it travels to fill it. */
+const PIECES = [
+  { points: '288,446 345,446 345,811 288,811', x: 0, y: -365 },
+  {
+    points: '344,446 368,446 503,794 496,811 450,811 344,534',
+    x: 149,
+    y: 387,
+  },
+  {
+    points: '475,722 585,446 603,446 603,534 496,811 450,811',
+    x: 150,
+    y: -391,
+  },
+  { points: '585,446 659.5,446 659.5,811 602,811 602,490', x: 0, y: 365 },
+  {
+    points: '659,779 665,779 801,446 842,446 842,500 713,811 659,811',
+    x: 158,
+    y: -392,
+  },
+  { points: '835,446 874,446 1018,811 956,811 835,505', x: 161, y: 392 },
+  { points: '764,671 905,671 922,719 744,719', x: -190, y: 0 },
+] as const
+
+const BACKDROP_SAMPLE_INTERVAL = 0.1
+const INK_DURATION = 0.3
+/**
+ * Black and white contrast equally at a luminance of about 0.18. The gap
+ * around it stops the logo flickering over a mid-tone backdrop.
+ */
+const LIGHT_ABOVE = 0.21
+const DARK_BELOW = 0.15
+
+const svgStyle = {
+  '--logo-ink': '0%',
+  color:
+    'color-mix(in oklab, var(--color-black) var(--logo-ink), var(--color-white))',
+} as CSSProperties
+
+function canHover(pointerType: string) {
+  return pointerType !== 'touch' && window.matchMedia('(hover: hover)').matches
+}
 
 interface LogoProps {
   onClick?: (e: MouseEvent) => void
 }
 
 export default function Logo({ onClick: externalOnClick }: LogoProps) {
+  const id = useId()
+  const linkRef = useRef<HTMLAnchorElement>(null)
   const svgRef = useRef<SVGSVGElement>(null)
-  const introPlayedRef = useRef(false)
+  const markRef = useRef<SVGGElement>(null)
   const timelineRef = useRef<gsap.core.Timeline | null>(null)
+  const rewindRef = useRef<gsap.core.Tween | null>(null)
+  const pointerTypeRef = useRef('')
+  const { isReadyToAnimate } = useIntro()
   const reducedMotion = usePrefersReducedMotion()
+  const pathname = usePathname()
 
-  useEffect(() => {
-    if (!svgRef.current) return
+  useGSAP(
+    () => {
+      const mark = markRef.current
+      if (!mark) return
 
-    const mPath = svgRef.current.querySelector('#logo-path-M') as SVGPathElement
-    const aPath = svgRef.current.querySelector('#logo-path-A') as SVGPathElement
-    const markPath = svgRef.current.querySelector(
-      '#logo-mark',
-    ) as SVGPathElement
+      const timeline = gsap.timeline({ paused: true })
+      gsap.utils
+        .toArray<SVGGElement>('[data-logo-piece]', mark)
+        .forEach((piece, i) => {
+          const { x, y } = PIECES[i] as (typeof PIECES)[number]
+          timeline.fromTo(
+            piece,
+            { x: -x, y: -y },
+            { x: 0, y: 0, duration: 0.5, ease: 'expo.out' },
+            i * 0.09,
+          )
+        })
+      timeline
+        .fromTo(
+          mark,
+          { skewX: -24, scaleX: 0.72, svgOrigin: '653 811' },
+          { skewX: 0, scaleX: 1, duration: 1.3, ease: 'elastic.out(1,.45)' },
+          0,
+        )
+        .to(
+          mark,
+          { scaleY: 0.8, scaleX: 1.08, duration: 0.12, ease: 'power2.in' },
+          0.82,
+        )
+        .to(
+          mark,
+          { scaleY: 1, scaleX: 1, duration: 0.6, ease: 'elastic.out(1.2,.4)' },
+          0.94,
+        )
+        .set('[data-logo-solid]', { opacity: 1 }, 1.55)
+        .set('[data-logo-pieces]', { opacity: 0 }, 1.55)
+      timelineRef.current = timeline
 
-    if (!mPath || !aPath || !markPath) return
+      return () => {
+        rewindRef.current?.kill()
+        rewindRef.current = null
+        timelineRef.current = null
+      }
+    },
+    { scope: markRef },
+  )
 
-    // Always stop any running pulse before re-evaluating so a reduced-motion
-    // toggle can't leave the mark frozen mid-pulse.
-    timelineRef.current?.kill()
-    timelineRef.current = null
+  // "Has it played?" is read from the timeline, not a ref, so Strict Mode's
+  // remount (which rebuilds the timeline) simply starts it again.
+  useLayoutEffect(() => {
+    const timeline = timelineRef.current
+    const mark = markRef.current
+    if (!timeline || !mark || !(isReadyToAnimate || reducedMotion)) return
 
-    const setFinalPaths = () => {
-      mPath.setAttribute('d', logoFinalState.M)
-      aPath.setAttribute('d', logoFinalState.A)
-      markPath.setAttribute('d', logoFinalState.mark)
-    }
-
-    const startIdlePulse = () => {
-      const pulse = gsap.timeline()
-      pulse.to(markPath, {
-        scale: 1.04,
-        transformOrigin: 'center center',
-        duration: 2,
-        ease: 'sine.inOut',
-        yoyo: true,
-        repeat: -1,
-      })
-      timelineRef.current = pulse
-    }
+    mark.style.visibility = 'visible'
 
     if (reducedMotion) {
-      setFinalPaths()
-      gsap.set(markPath, { scale: 1, clearProps: 'transform' })
+      rewindRef.current?.kill()
+      rewindRef.current = null
+      timeline.progress(1).pause()
       return
     }
 
-    // After the one-time glitch intro, a reduced-motion toggle back to motion
-    // should just resume the idle pulse, not replay the glitch.
-    if (introPlayedRef.current) {
-      setFinalPaths()
-      startIdlePulse()
-      return () => {
-        timelineRef.current?.kill()
-        timelineRef.current = null
-      }
+    if (timeline.progress() < 1) return playOnNextTick(timeline)
+  }, [isReadyToAnimate, reducedMotion])
+
+  // Sampled on a timer rather than on scroll: the backdrop also changes with
+  // the theme, the header's own glass transition, the mobile menu and routes.
+  useLayoutEffect(() => {
+    const link = linkRef.current
+    const svg = svgRef.current
+    if (!link || !svg) return
+
+    let isLight: boolean | null = null
+    let lastSample = Number.NEGATIVE_INFINITY
+
+    const sample = (time: number) => {
+      if (time - lastSample < BACKDROP_SAMPLE_INTERVAL) return
+      lastSample = time
+
+      const luminance = getBackdropLuminance(link)
+      if (luminance === null) return
+
+      const next = luminance > (isLight ? DARK_BELOW : LIGHT_ABOVE)
+      if (next === isLight) return
+
+      gsap.to(svg, {
+        '--logo-ink': next ? '100%' : '0%',
+        duration: reducedMotion || isLight === null ? 0 : INK_DURATION,
+        ease: 'power2.out',
+        overwrite: true,
+      })
+      isLight = next
     }
 
-    introPlayedRef.current = true
-
-    mPath.setAttribute('d', logoGlitchState1.M)
-    aPath.setAttribute('d', logoGlitchState1.A)
-    markPath.setAttribute('d', logoGlitchState1.mark)
-
-    const tl = gsap.timeline({ delay: 0.3 })
-
-    tl.to([mPath, aPath, markPath], {
-      duration: 0.06,
-      ease: 'none',
-      attr: {
-        d: (_: number, el: SVGPathElement) => {
-          if (el.id === 'logo-path-M') return logoGlitchState2.M
-          if (el.id === 'logo-path-A') return logoGlitchState2.A
-          return logoGlitchState2.mark
-        },
-      },
-    })
-      .to([mPath, aPath, markPath], {
-        duration: 0.05,
-        ease: 'none',
-        attr: {
-          d: (_: number, el: SVGPathElement) => {
-            if (el.id === 'logo-path-M') return logoGlitchState3.M
-            if (el.id === 'logo-path-A') return logoGlitchState3.A
-            return logoGlitchState3.mark
-          },
-        },
-      })
-      .to([mPath, aPath, markPath], {
-        duration: 0.85,
-        ease: 'power3.out',
-        attr: {
-          d: (_: number, el: SVGPathElement) => {
-            if (el.id === 'logo-path-M') return logoFinalState.M
-            if (el.id === 'logo-path-A') return logoFinalState.A
-            return logoFinalState.mark
-          },
-        },
-      })
-      .to(
-        markPath,
-        {
-          scale: 1.04,
-          transformOrigin: 'center center',
-          duration: 2,
-          ease: 'sine.inOut',
-          yoyo: true,
-          repeat: -1,
-        },
-        '-=0.2',
-      )
-
-    timelineRef.current = tl
+    sample(gsap.ticker.time)
+    gsap.ticker.add(sample)
 
     return () => {
-      timelineRef.current?.kill()
-      timelineRef.current = null
+      gsap.ticker.remove(sample)
+      gsap.killTweensOf(svg)
     }
   }, [reducedMotion])
 
-  const pathname = usePathname()
+  const replay = useCallback(() => {
+    const timeline = timelineRef.current
+    if (
+      !timeline ||
+      reducedMotion ||
+      rewindRef.current ||
+      timeline.progress() < 1
+    ) {
+      return
+    }
+
+    rewindRef.current = timeline.tweenTo(0, {
+      duration: 0.55,
+      ease: 'power3.in',
+      onComplete: () => {
+        rewindRef.current = null
+        timeline.restart()
+      },
+    })
+  }, [reducedMotion])
+
+  const handlePointerEnter = useCallback(
+    (e: PointerEvent) => {
+      if (canHover(e.pointerType)) replay()
+    },
+    [replay],
+  )
 
   const handleClick = useCallback(
     (e: MouseEvent) => {
+      if (!canHover(pointerTypeRef.current)) replay()
+      pointerTypeRef.current = ''
+
       if (externalOnClick) {
         externalOnClick(e)
         return
@@ -150,42 +226,59 @@ export default function Logo({ onClick: externalOnClick }: LogoProps) {
         window.scrollTo({ top: 0, behavior: 'smooth' })
       }
     },
-    [pathname, externalOnClick],
+    [pathname, externalOnClick, replay],
   )
 
   return (
-    <Link href="/" onClick={handleClick} aria-label="Musab Aqeel - Home">
+    <Link
+      ref={linkRef}
+      href="/"
+      onClick={handleClick}
+      onPointerDown={(e) => {
+        pointerTypeRef.current = e.pointerType
+      }}
+      onPointerEnter={handlePointerEnter}
+      aria-label="Musab Aqeel - Home"
+      className="relative shrink-0 [-webkit-tap-highlight-color:transparent] before:absolute before:-inset-2.5"
+    >
       <svg
         ref={svgRef}
-        viewBox="0 0 60 24"
+        viewBox="251.5 409.5 803 438"
         xmlns="http://www.w3.org/2000/svg"
-        className="h-5 w-auto"
-        style={{ color: 'var(--color-text-primary)' }}
+        width={44}
+        height={24}
+        className="overflow-visible"
+        style={svgStyle}
+        fill="currentColor"
         aria-hidden="true"
       >
-        <path
-          id="logo-path-M"
-          d={logoFinalState.M}
-          stroke="currentColor"
-          strokeWidth="1.5"
-          fill="none"
-          strokeLinecap="square"
-          strokeLinejoin="miter"
-        />
-        <path
-          id="logo-path-A"
-          d={logoFinalState.A}
-          stroke="currentColor"
-          strokeWidth="1.5"
-          fill="none"
-          strokeLinecap="square"
-          strokeLinejoin="miter"
-        />
-        <path
-          id="logo-mark"
-          d={logoFinalState.mark}
-          fill="var(--color-accent)"
-        />
+        <defs>
+          <path
+            id={`${id}-mark`}
+            d={MARK_PATH}
+            fillRule="evenodd"
+            clipRule="evenodd"
+          />
+          {PIECES.map(({ points }, i) => (
+            <clipPath key={points} id={`${id}-${i}`}>
+              <polygon points={points} />
+            </clipPath>
+          ))}
+        </defs>
+        {/* Hidden from the server render on, so the finished logo never
+            flashes before the intro has left. */}
+        <g ref={markRef} data-logo-mark style={{ visibility: 'hidden' }}>
+          <g data-logo-pieces>
+            {PIECES.map(({ points }, i) => (
+              <g key={points} clipPath={`url(#${id}-${i})`}>
+                <g data-logo-piece>
+                  <use href={`#${id}-mark`} clipPath={`url(#${id}-${i})`} />
+                </g>
+              </g>
+            ))}
+          </g>
+          <use data-logo-solid href={`#${id}-mark`} opacity={0} />
+        </g>
       </svg>
     </Link>
   )
