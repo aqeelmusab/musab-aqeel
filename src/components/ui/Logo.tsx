@@ -49,6 +49,11 @@ const PIECES = [
  */
 const REWIND_FROM = 0.85
 const REWIND_DURATION = 0.55
+/**
+ * How long the logo stays empty before building. The first stroke is the last
+ * to leave and the first to return, so without a pause it never seems to go.
+ */
+const EMPTY_HOLD = 0.15
 const MAX_FRAME_STEP = 0.05
 
 const BACKDROP_SAMPLE_INTERVAL = 0.1
@@ -79,15 +84,23 @@ function canHover(pointerType: string) {
 function runTimeline(timeline: gsap.core.Timeline, rewindFirst: boolean) {
   const end = timeline.duration()
   let time = rewindFirst ? REWIND_FROM : 0
-  let speed = rewindFirst ? -REWIND_FROM / REWIND_DURATION : 1
+  let isRewinding = rewindFirst
+  let hold = EMPTY_HOLD
   timeline.time(time)
 
   const tick = (_time: number, delta: number) => {
-    const step = Math.min(delta / 1000, MAX_FRAME_STEP) * speed
-    time = gsap.utils.clamp(0, end, time + step)
+    const step = Math.min(delta / 1000, MAX_FRAME_STEP)
+    if (isRewinding) {
+      time = Math.max(0, time - (step * REWIND_FROM) / REWIND_DURATION)
+      isRewinding = time > 0
+    } else if (hold > 0) {
+      hold -= step
+      return
+    } else {
+      time = Math.min(end, time + step)
+      if (time === end) gsap.ticker.remove(tick)
+    }
     timeline.time(time)
-    if (time === 0) speed = 1
-    else if (time === end) gsap.ticker.remove(tick)
   }
   gsap.ticker.add(tick)
 

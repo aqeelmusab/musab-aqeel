@@ -12,6 +12,8 @@ interface LogoFrame {
   finished: boolean
   /** How many of the seven pieces are in place. */
   piecesHome: number
+  /** The first stroke, last to leave, is fully outside its window. */
+  empty: boolean
   path: string
 }
 
@@ -34,16 +36,18 @@ async function recordLogo(page: Page) {
       const mark = document.querySelector('[data-logo-mark]')
       const solid = document.querySelector('[data-logo-solid]')
       if (intro && mark && solid) {
+        const offsets = [
+          ...document.querySelectorAll<SVGGElement>('[data-logo-piece]'),
+        ].map((piece) => {
+          const matrix = piece.transform.baseVal.consolidate()?.matrix
+          return matrix ? Math.hypot(matrix.e, matrix.f) : 0
+        })
         window.__logoFrames.push({
           introGone: getComputedStyle(intro).visibility === 'hidden',
           visible: getComputedStyle(mark).visibility === 'visible',
           finished: getComputedStyle(solid).opacity === '1',
-          piecesHome: [
-            ...document.querySelectorAll<SVGGElement>('[data-logo-piece]'),
-          ].filter((piece) => {
-            const matrix = piece.transform.baseVal.consolidate()?.matrix
-            return !matrix || Math.hypot(matrix.e, matrix.f) < 5
-          }).length,
+          piecesHome: offsets.filter((offset) => offset < 5).length,
+          empty: (offsets[0] ?? 0) > 364,
           path: location.pathname,
         })
       }
@@ -71,6 +75,8 @@ function expectVisibleRewind(frames: LogoFrame[]) {
   expect(counts).toContain(0)
   expect(new Set(leaving).size).toBeGreaterThanOrEqual(5)
   expect(leaving).toEqual([...leaving].sort((a, b) => b - a))
+  // One empty frame is too brief to see, so it has to stay empty for a few.
+  expect(frames.filter((frame) => frame.empty).length).toBeGreaterThan(2)
 }
 
 test('stays hidden until the intro has left, then builds', async ({ page }) => {
