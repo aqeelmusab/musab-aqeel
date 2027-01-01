@@ -69,43 +69,40 @@ async function waitUntilFinished(page: Page) {
   )
 }
 
-/**
- * The pieces must be seen running out one by one, first stroke first, through
- * the far side of their windows, before the build starts over.
- */
-function expectVisibleRunOut(frames: LogoFrame[]) {
-  const away = frames.map((frame) =>
-    frame.offsets.map(([x, y]) => Math.hypot(x, y) >= 5),
-  )
-  const counts = away.map((pieces) => pieces.filter((isAway) => !isAway).length)
-  const allGone = counts.indexOf(0)
-  expect(allGone).toBeGreaterThan(-1)
-  const leaving = away.slice(0, allGone)
-  const leavingCounts = counts.slice(0, allGone)
-  expect(new Set(leavingCounts).size).toBeGreaterThanOrEqual(5)
-  expect(leavingCounts).toEqual([...leavingCounts].sort((a, b) => b - a))
-  // Only ever the first few strokes are gone, so the M leaves before the A.
-  for (const pieces of leaving) {
-    expect(pieces).toEqual([...pieces].sort((a, b) => Number(b) - Number(a)))
-  }
+function expectSequentialPass(progress: number[][]) {
+  const counts = progress.map((strokes) => {
+    const current = strokes.findLastIndex((value) => value > 0.01)
+    // No stroke can start until all preceding strokes have finished.
+    for (let i = 0; i < current; i++) {
+      expect(strokes[i]).toBeCloseTo(1)
+    }
+    return current + 1
+  })
+  expect(new Set(counts).size).toBeGreaterThanOrEqual(5)
+  expect(counts).toEqual([...counts].sort((a, b) => a - b))
+  expect(counts.at(-1)).toBe(7)
+}
 
-  // Empty means every piece as far from home as it ever gets: its full travel.
-  const travel = frames[0]?.offsets.map((_, i) =>
-    Math.max(
-      ...frames.map(({ offsets }) => Math.hypot(...(offsets[i] ?? [0, 0]))),
-    ),
+function expectSymmetricReplay(frames: LogoFrame[]) {
+  // The M's first stroke exits upward and resets below its window to redraw.
+  const reset = frames.findIndex(({ offsets }) => (offsets[0]?.[1] ?? 0) > 364)
+  expect(reset).toBeGreaterThan(0)
+  // Repeated hovers can start another replay after the first one finishes.
+  const end = frames.findIndex((frame, i) => i > reset && frame.finished)
+  expect(end).toBeGreaterThan(reset)
+  const entry = frames[reset]?.offsets ?? []
+  // Project onto each stroke's travel: 0 to 1 on exit, -1 to 0 on entry.
+  const travel = frames.slice(0, end + 1).map(({ offsets }) =>
+    entry.map(([dx, dy], i) => {
+      const [x, y] = offsets[i] ?? [0, 0]
+      return -(x * dx + y * dy) / (dx * dx + dy * dy)
+    }),
   )
-  const isEmpty = ({ offsets }: LogoFrame) =>
-    offsets.every(([x, y], i) => Math.hypot(x, y) > (travel?.[i] ?? 0) - 1)
-  const empty = frames.filter(isEmpty)
-  // One empty frame is too brief to see, so it has to stay empty for a few.
+  expectSequentialPass(travel.slice(0, reset))
+  const redraw = travel.slice(reset).map((row) => row.map((value) => 1 + value))
+  expectSequentialPass(redraw)
+  const empty = redraw.filter((row) => row.every((value) => value < 0.01))
   expect(empty.length).toBeGreaterThan(2)
-  // Each piece leaves on the opposite side to the one it comes back in from.
-  const out = frames[allGone]?.offsets ?? []
-  for (const [i, [x, y]] of (empty[0]?.offsets ?? []).entries()) {
-    const [outX, outY] = out[i] ?? [0, 0]
-    expect(x * outX + y * outY).toBeLessThan(0)
-  }
 }
 
 test('stays hidden until the intro has left, then builds', async ({ page }) => {
@@ -143,7 +140,7 @@ test('replays on hover and ignores retriggers mid-run', async ({ page }) => {
     expect(finished).toContain(false)
     expect(finished.lastIndexOf(true)).toBeGreaterThan(finished.indexOf(false))
   }).toPass({ intervals: [100], timeout: 10_000 })
-  expectVisibleRunOut(seen)
+  expectSymmetricReplay(seen)
 })
 
 test.describe('on touch', () => {
@@ -166,7 +163,7 @@ test.describe('on touch', () => {
     await waitUntilFinished(page)
 
     const frames = await takeFrames(page)
-    expectVisibleRunOut(frames)
+    expectSymmetricReplay(frames)
     const arrived = frames.filter(({ path }) => path === '/')
     expect(arrived.filter((frame) => !frame.finished).length).toBeGreaterThan(5)
     expect(arrived.at(-1)?.finished).toBe(true)
