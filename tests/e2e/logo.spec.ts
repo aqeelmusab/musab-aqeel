@@ -10,10 +10,8 @@ interface LogoFrame {
   /** Something is painted: the mark is shown and a piece is in its window. */
   visible: boolean
   finished: boolean
-  /** How many of the seven pieces are in place. */
-  piecesHome: number
-  /** The first stroke, last to leave, is fully outside its window. */
-  empty: boolean
+  /** How far each of the seven pieces is from home, in the mark's units. */
+  offsets: [x: number, y: number][]
   path: string
 }
 
@@ -35,19 +33,22 @@ async function recordLogo(page: Page) {
       const intro = document.querySelector('.intro')
       const mark = document.querySelector('[data-logo-mark]')
       const solid = document.querySelector('[data-logo-solid]')
-      if (intro && mark && solid) {
-        const offsets = [
-          ...document.querySelectorAll<SVGGElement>('[data-logo-piece]'),
-        ].map((piece) => {
-          const matrix = piece.transform.baseVal.consolidate()?.matrix
-          return matrix ? Math.hypot(matrix.e, matrix.f) : 0
-        })
+      const pieces = document.querySelector<SVGGElement>('[data-logo-pieces]')
+      const home = pieces?.getCTM()?.inverse()
+      if (intro && mark && solid && pieces && home) {
+        const offsets = [...pieces.querySelectorAll<SVGUseElement>('use')].map(
+          (piece): [number, number] => {
+            const ctm = piece.getCTM()
+            if (!ctm) return [0, 0]
+            const { e, f } = home.multiply(ctm)
+            return [e, f]
+          },
+        )
         window.__logoFrames.push({
           introGone: getComputedStyle(intro).visibility === 'hidden',
           visible: getComputedStyle(mark).visibility === 'visible',
           finished: getComputedStyle(solid).opacity === '1',
-          piecesHome: offsets.filter((offset) => offset < 5).length,
-          empty: (offsets[0] ?? 0) > 364,
+          offsets,
           path: location.pathname,
         })
       }
@@ -68,15 +69,43 @@ async function waitUntilFinished(page: Page) {
   )
 }
 
-/** The pieces must be seen leaving one by one before the build starts over. */
-function expectVisibleRewind(frames: LogoFrame[]) {
-  const counts = frames.map((frame) => frame.piecesHome)
-  const leaving = counts.slice(0, counts.indexOf(0))
-  expect(counts).toContain(0)
-  expect(new Set(leaving).size).toBeGreaterThanOrEqual(5)
-  expect(leaving).toEqual([...leaving].sort((a, b) => b - a))
+/**
+ * The pieces must be seen running out one by one, first stroke first, through
+ * the far side of their windows, before the build starts over.
+ */
+function expectVisibleRunOut(frames: LogoFrame[]) {
+  const away = frames.map((frame) =>
+    frame.offsets.map(([x, y]) => Math.hypot(x, y) >= 5),
+  )
+  const counts = away.map((pieces) => pieces.filter((isAway) => !isAway).length)
+  const allGone = counts.indexOf(0)
+  expect(allGone).toBeGreaterThan(-1)
+  const leaving = away.slice(0, allGone)
+  const leavingCounts = counts.slice(0, allGone)
+  expect(new Set(leavingCounts).size).toBeGreaterThanOrEqual(5)
+  expect(leavingCounts).toEqual([...leavingCounts].sort((a, b) => b - a))
+  // Only ever the first few strokes are gone, so the M leaves before the A.
+  for (const pieces of leaving) {
+    expect(pieces).toEqual([...pieces].sort((a, b) => Number(b) - Number(a)))
+  }
+
+  // Empty means every piece as far from home as it ever gets: its full travel.
+  const travel = frames[0]?.offsets.map((_, i) =>
+    Math.max(
+      ...frames.map(({ offsets }) => Math.hypot(...(offsets[i] ?? [0, 0]))),
+    ),
+  )
+  const isEmpty = ({ offsets }: LogoFrame) =>
+    offsets.every(([x, y], i) => Math.hypot(x, y) > (travel?.[i] ?? 0) - 1)
+  const empty = frames.filter(isEmpty)
   // One empty frame is too brief to see, so it has to stay empty for a few.
-  expect(frames.filter((frame) => frame.empty).length).toBeGreaterThan(2)
+  expect(empty.length).toBeGreaterThan(2)
+  // Each piece leaves on the opposite side to the one it comes back in from.
+  const out = frames[allGone]?.offsets ?? []
+  for (const [i, [x, y]] of (empty[0]?.offsets ?? []).entries()) {
+    const [outX, outY] = out[i] ?? [0, 0]
+    expect(x * outX + y * outY).toBeLessThan(0)
+  }
 }
 
 test('stays hidden until the intro has left, then builds', async ({ page }) => {
@@ -114,7 +143,7 @@ test('replays on hover and ignores retriggers mid-run', async ({ page }) => {
     expect(finished).toContain(false)
     expect(finished.lastIndexOf(true)).toBeGreaterThan(finished.indexOf(false))
   }).toPass({ intervals: [100], timeout: 10_000 })
-  expectVisibleRewind(seen)
+  expectVisibleRunOut(seen)
 })
 
 test.describe('on touch', () => {
@@ -137,7 +166,7 @@ test.describe('on touch', () => {
     await waitUntilFinished(page)
 
     const frames = await takeFrames(page)
-    expectVisibleRewind(frames)
+    expectVisibleRunOut(frames)
     const arrived = frames.filter(({ path }) => path === '/')
     expect(arrived.filter((frame) => !frame.finished).length).toBeGreaterThan(5)
     expect(arrived.at(-1)?.finished).toBe(true)

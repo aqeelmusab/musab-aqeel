@@ -43,15 +43,18 @@ const PIECES = [
   { points: '764,671 905,671 922,719 744,719', x: -190, y: 0 },
 ] as const
 
+const STROKE_DURATION = 0.5
+const STROKE_STAGGER = 0.09
 /**
- * Rewinding starts here rather than at the end: past this point everything has
- * visually settled, so the logo would sit still before reacting.
+ * Past this point in either timeline every stroke has visually settled. A
+ * replay takes the build from here, so the logo reacts at once, and ends the
+ * run-out here, once every stroke has left its window.
  */
-const REWIND_FROM = 0.85
-const REWIND_DURATION = 0.55
+const SETTLED = 0.85
+const RUN_OUT_DURATION = 0.55
 /**
- * How long the logo stays empty before building. The first stroke is the last
- * to leave and the first to return, so without a pause it never seems to go.
+ * How long the logo stays empty before building, so a replay reads as the
+ * strokes running off and coming back round rather than straight through.
  */
 const EMPTY_HOLD = 0.15
 const MAX_FRAME_STEP = 0.05
@@ -76,23 +79,33 @@ function canHover(pointerType: string) {
 }
 
 /**
- * Plays the build, optionally rewinding first. Returns a function that stops it.
+ * Plays the build, optionally running the strokes out first. Returns a
+ * function that stops it.
  *
  * Each frame advances by a capped step, so when a route change blocks the main
  * thread the logo pauses and carries on instead of skipping ahead.
  */
-function runTimeline(timeline: gsap.core.Timeline, rewindFirst: boolean) {
-  const end = timeline.duration()
-  let time = rewindFirst ? REWIND_FROM : 0
-  let isRewinding = rewindFirst
+function runTimeline(
+  build: gsap.core.Timeline,
+  runOut: gsap.core.Timeline | null,
+) {
+  const end = build.duration()
+  let time = 0
+  let isRunningOut = runOut !== null
   let hold = EMPTY_HOLD
-  timeline.time(time)
+  // Swaps the solid mark back for the strokes, which can then run out.
+  build.time(runOut ? SETTLED : 0)
 
   const tick = (_time: number, delta: number) => {
     const step = Math.min(delta / 1000, MAX_FRAME_STEP)
-    if (isRewinding) {
-      time = Math.max(0, time - (step * REWIND_FROM) / REWIND_DURATION)
-      isRewinding = time > 0
+    if (runOut && isRunningOut) {
+      time = Math.min(SETTLED, time + (step * SETTLED) / RUN_OUT_DURATION)
+      runOut.time(time)
+      isRunningOut = time < SETTLED
+      if (isRunningOut) return
+      // Out of sight, every stroke goes back round to where the build starts.
+      runOut.time(0)
+      time = 0
     } else if (hold > 0) {
       hold -= step
       return
@@ -100,7 +113,7 @@ function runTimeline(timeline: gsap.core.Timeline, rewindFirst: boolean) {
       time = Math.min(end, time + step)
       if (time === end) gsap.ticker.remove(tick)
     }
-    timeline.time(time)
+    build.time(time)
   }
   gsap.ticker.add(tick)
 
@@ -117,6 +130,7 @@ export default function Logo({ onClick: externalOnClick }: LogoProps) {
   const svgRef = useRef<SVGSVGElement>(null)
   const markRef = useRef<SVGGElement>(null)
   const timelineRef = useRef<gsap.core.Timeline | null>(null)
+  const runOutRef = useRef<gsap.core.Timeline | null>(null)
   const stopRef = useRef<(() => void) | null>(null)
   const pointerTypeRef = useRef('')
   const { isReadyToAnimate } = useIntro()
@@ -129,25 +143,33 @@ export default function Logo({ onClick: externalOnClick }: LogoProps) {
       if (!mark) return
 
       const timeline = gsap.timeline({ paused: true })
+      // Moves each stroke on by its own length, in the order and direction it
+      // was drawn, so it leaves through the far side of its window.
+      const runOut = gsap.timeline({ paused: true })
+      const exits = gsap.utils.toArray<SVGGElement>('[data-logo-exit]', mark)
       gsap.utils
         .toArray<SVGGElement>('[data-logo-piece]', mark)
         .forEach((piece, i) => {
           const { x, y } = PIECES[i] as (typeof PIECES)[number]
+          const stroke = { duration: STROKE_DURATION, ease: 'expo.out' }
           timeline.fromTo(
             piece,
             { x: -x, y: -y },
-            { x: 0, y: 0, duration: 0.5, ease: 'expo.out' },
-            i * 0.09,
+            { x: 0, y: 0, ...stroke },
+            i * STROKE_STAGGER,
           )
+          runOut.to(exits[i] ?? null, { x, y, ...stroke }, i * STROKE_STAGGER)
         })
       timeline
         .set('[data-logo-solid]', { opacity: 1 })
         .set('[data-logo-pieces]', { opacity: 0 }, '<')
       timelineRef.current = timeline
+      runOutRef.current = runOut
 
       return () => {
         stopRef.current?.()
         timelineRef.current = null
+        runOutRef.current = null
       }
     },
     { scope: markRef },
@@ -167,7 +189,7 @@ export default function Logo({ onClick: externalOnClick }: LogoProps) {
       timeline.progress(1)
     } else if (timeline.progress() < 1) {
       stopRef.current?.()
-      stopRef.current = runTimeline(timeline, false)
+      stopRef.current = runTimeline(timeline, null)
     }
   }, [isReadyToAnimate, reducedMotion])
 
@@ -211,9 +233,10 @@ export default function Logo({ onClick: externalOnClick }: LogoProps) {
 
   const replay = useCallback(() => {
     const timeline = timelineRef.current
+    const runOut = runOutRef.current
     // Anything short of the end is still running, or waiting for the intro.
-    if (!timeline || reducedMotion || timeline.progress() < 1) return
-    stopRef.current = runTimeline(timeline, true)
+    if (!timeline || !runOut || reducedMotion || timeline.progress() < 1) return
+    stopRef.current = runTimeline(timeline, runOut)
   }, [reducedMotion])
 
   const handlePointerEnter = useCallback(
@@ -284,8 +307,10 @@ export default function Logo({ onClick: externalOnClick }: LogoProps) {
           <g data-logo-pieces>
             {PIECES.map(({ points }, i) => (
               <g key={points} clipPath={`url(#${id}-${i})`}>
-                <g data-logo-piece>
-                  <use href={`#${id}-mark`} clipPath={`url(#${id}-${i})`} />
+                <g data-logo-exit>
+                  <g data-logo-piece>
+                    <use href={`#${id}-mark`} clipPath={`url(#${id}-${i})`} />
+                  </g>
                 </g>
               </g>
             ))}
