@@ -43,9 +43,9 @@ const PIECES = [
   { points: '764,671 905,671 922,719 744,719', x: -190, y: 0 },
 ] as const
 
-const STROKE_INTERVAL = 0.09
+const STROKE_INTERVAL = 0.072
 const ERASE_END = PIECES.length * STROKE_INTERVAL
-const EMPTY_HOLD = 0.15
+const EMPTY_HOLD = 0.12
 const MAX_FRAME_STEP = 0.05
 
 const BACKDROP_SAMPLE_INTERVAL = 0.1
